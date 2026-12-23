@@ -24,7 +24,7 @@ on:
         description: "Third archive date (its day before must contain Lidl)"
         default: "2026-11-23"
       measure:
-        description: "Also measure database size over the three days, loading them plainly"
+        description: "Only measure the database size over the three days (any chains, no other checks)"
         type: boolean
         default: false
 
@@ -40,6 +40,7 @@ env:
 
 jobs:
   test:
+    if: ${{ !inputs.measure }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -190,7 +191,7 @@ jobs:
     # Plain daily loads of three real days, to see how the database grows.
     if: ${{ inputs.measure }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 300
     services:
       db:
         image: postgis/postgis:16-3.4
@@ -207,19 +208,24 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python import_cijene.py init
+      - run: python import_cijene.py init && psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f api/sql/api_indexes.sql
       - name: Load three days, sizes after each
+        env:
+          SIZE_ALARM_MB: "100000"   # measuring, not guarding
         run: |
           set -e
           mkdir -p archives
           for d in "$D1" "$D2" "$D3"; do
             curl -fsSL --retry 3 -o "archives/$d.zip" "https://api.cijene.dev/v0/archive/$d.zip"
-            python import_cijene.py load "archives/$d.zip" --chains "$CHAINS"
+            # Code 3 = the health check found something, e.g. a chain missing that day.
+            /usr/bin/time -f "took %E, memory %M kB" python import_cijene.py load "archives/$d.zip" --chains "$CHAINS" --fallback-days 1 || test $? -eq 3
             echo "=== sizes after $d"
             python health_report.py stats
             sleep 70   # give autovacuum (every minute) a chance, as on Neon between days
             echo "=== sizes after $d, after a pause for autovacuum"
             python health_report.py stats
-            rm "archives/$d.zip"
+            [ "$d" = "$D3" ] || rm "archives/$d.zip"
           done
-          python health_report.py maintain
+          python check_import.py "archives/$D3.zip" --chains "$CHAINS" --sample 500 || echo "::error::Prices do not match the archive"
+          time python match_products.py run | tail -n 12
+          python health_report.py maintain --full-stores --compact
