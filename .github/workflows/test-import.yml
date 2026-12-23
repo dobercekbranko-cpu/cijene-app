@@ -1,0 +1,225 @@
+name: Test import
+
+# Loads real days of the archive into a throw-away PostgreSQL database on GitHub's
+# computers (the live database is not touched), then checks that
+# prices come back exactly as published. It also removes or shrinks chains in copies of
+# the archives to prove the missing-chain fallback and the health alarms work.
+
+# Started by hand only (Actions > this test > Run workflow): it takes 10 minutes or more, and
+# downloads whole price archives each time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      chains:
+        description: "Chains to test"
+        default: "konzum,kaufland,spar,lidl,gavranovic,ktc"
+      day1:
+        description: "First archive date (must contain the chains)"
+        default: "2026-11-19"
+      day2:
+        description: "Second archive date"
+        default: "2026-11-20"
+      day3:
+        description: "Third archive date (its day before must contain Lidl)"
+        default: "2026-11-23"
+      measure:
+        description: "Also measure database size over the three days, loading them plainly"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+  CHAINS: ${{ inputs.chains || 'konzum,kaufland,spar,lidl,gavranovic,ktc' }}
+  D1: ${{ inputs.day1 || '2026-11-19' }}
+  D2: ${{ inputs.day2 || '2026-11-20' }}
+  D3: ${{ inputs.day3 || '2026-11-23' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Download three days and make test copies
+        run: |
+          set -e
+          mkdir -p archives && cd archives
+          for d in "$D1" "$D2" "$D3"; do
+            curl -fsSL --retry 3 -o "$d.zip" "https://api.cijene.dev/v0/archive/$d.zip"
+          done
+          # Day 1 without Kaufland: the importer must fetch Kaufland from an earlier archive
+          # (18 Nov has no Kaufland either, so it should end up with 17 Nov).
+          cp "$D1.zip" "$D1-no-kaufland.zip"
+          zip -q -d "$D1-no-kaufland.zip" '*kaufland/*'
+          # Day 3 without Lidl (fallback to the day before) and with only 40 % of Kaufland's
+          # stores (the health check must fail).
+          cp "$D3.zip" "$D3-test.zip"
+          zip -q -d "$D3-test.zip" '*lidl/*'
+          member=$(unzip -Z1 "$D3.zip" | grep 'kaufland/stores.csv$')
+          mkdir -p cut && unzip -p "$D3.zip" "$member" > cut/full.csv
+          n=$(wc -l < cut/full.csv); keep=$(( n * 2 / 5 ))
+          mkdir -p "cut/$(dirname "$member")"
+          head -n "$keep" cut/full.csv > "cut/$member"
+          zip -q -d "$D3-test.zip" "$member"
+          (cd cut && zip -q "../$D3-test.zip" "$member")
+          echo "kaufland stores.csv: $n lines, test copy keeps $keep"
+          ls -l *.zip
+
+      - name: Create tables (twice, to prove it is safe to repeat)
+        run: python import_cijene.py init && python import_cijene.py init
+
+      - name: Day 1 without Kaufland (fallback to an earlier archive)
+        run: |
+          /usr/bin/time -v python import_cijene.py load "archives/$D1-no-kaufland.zip" --date "$D1" --chains "$CHAINS" --fallback-days 3 2>&1 | grep -vE '^\s+(Page|Socket|Signals|Swaps|File system|Average|Exit|Voluntary|Involuntary|Minor|Major|Percent|System time|User time)'
+          test "${PIPESTATUS[0]}" -eq 0
+          got=$(psql "$DATABASE_URL" -tAc "SELECT max(last_seen) FROM stores WHERE chain_code = 'kaufland'")
+          echo "Kaufland prices are from: $got"
+          test "$got" = "2026-11-17"
+
+      - name: Check day 1
+        run: python check_import.py "archives/$D1-no-kaufland.zip" --chains "$CHAINS"
+
+      - name: Sizes after day 1
+        run: python health_report.py stats
+
+      - name: Day 2 (history, groups stay the same)
+        # A group with a new id would write all its prices to history again.
+        run: |
+          psql "$DATABASE_URL" -qc "CREATE TABLE group_before AS SELECT id, price_group_id FROM stores WHERE price_group_id IS NOT NULL"
+          python import_cijene.py load "archives/$D2.zip" --chains "$CHAINS" --fallback-days 3
+          psql "$DATABASE_URL" -c "SELECT s.chain_code, count(*) AS stores, count(*) FILTER (WHERE s.price_group_id <> b.price_group_id) AS moved FROM stores s JOIN group_before b USING (id) GROUP BY 1"
+          test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM (SELECT 1 FROM stores s JOIN group_before b USING (id) GROUP BY s.chain_code HAVING count(*) FILTER (WHERE s.price_group_id <> b.price_group_id) > 0.2 * count(*)) x")" = 0
+
+      - name: Check day 2
+        run: python check_import.py "archives/$D2.zip" --chains "$CHAINS"
+
+      - name: Sizes after day 2
+        run: python health_report.py stats
+
+      - name: Load day 2 again (nothing should be written; size should not grow)
+        run: python import_cijene.py load "archives/$D2.zip" --chains "$CHAINS"
+
+      - name: Check after reload
+        run: python check_import.py "archives/$D2.zip" --chains "$CHAINS" --sample 500
+
+      - name: Same day, different file (Cijene.dev corrected an archive after we loaded it)
+        run: |
+          python import_cijene.py load "archives/$D1.zip" --date "$D2" --chains "$CHAINS"
+          python check_import.py "archives/$D1.zip" --chains "$CHAINS" --sample 500
+          python import_cijene.py load "archives/$D2.zip" --chains "$CHAINS"
+          python check_import.py "archives/$D2.zip" --chains "$CHAINS" --sample 500
+
+      - name: Day 3 without Lidl and with 40 % of Kaufland's stores (must fail, keep the data)
+        run: |
+          set +e
+          python import_cijene.py load "archives/$D3-test.zip" --date "$D3" --chains "$CHAINS" --fallback-days 3 | tee out.txt
+          code=${PIPESTATUS[0]}; set -e
+          echo "exit code: $code (3 expected)"
+          test "$code" -eq 3
+          grep -q "kaufland: stores fell" out.txt
+          got=$(psql "$DATABASE_URL" -tAc "SELECT max(last_seen) FROM stores WHERE chain_code = 'lidl'")
+          echo "Lidl prices are from: $got"
+          test "$got" = "$(python -c "import datetime as d; print(d.date.fromisoformat('$D3') - d.timedelta(days=1))")"
+          python check_import.py "archives/$D3-test.zip" --chains "$CHAINS" --sample 500
+
+      - name: Same copy, no fallback allowed (Lidl disappears, must fail)
+        run: |
+          set +e
+          python import_cijene.py load "archives/$D3-test.zip" --date "$D3" --chains "$CHAINS" --fallback-days 0 | tee out.txt
+          code=${PIPESTATUS[0]}; set -e
+          test "$code" -eq 3
+          grep -q "lidl: not in the archive" out.txt
+
+      - name: Same copy with fallback again (Lidl already up to date, passes with a note)
+        run: |
+          python import_cijene.py load "archives/$D3-test.zip" --date "$D3" --chains "$CHAINS" --fallback-days 3 | tee out.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          grep -q "already has prices from" out.txt
+
+      - name: Full day 3
+        run: |
+          python import_cijene.py load "archives/$D3.zip" --chains "$CHAINS" --fallback-days 3
+          python check_import.py "archives/$D3.zip" --chains "$CHAINS"
+
+      - name: An older archive must not overwrite newer prices
+        run: |
+          python import_cijene.py load "archives/$D2.zip" --chains "$CHAINS" | tee out.txt
+          test "$(grep -c 'newer than' out.txt)" -eq "$(echo "$CHAINS" | tr ',' '\n' | wc -l)"
+          python check_import.py "archives/$D3.zip" --chains "$CHAINS" --sample 500
+
+      - name: Size alarm (pretend the limit is 50 MB, must fail)
+        run: |
+          set +e
+          SIZE_ALARM_MB=50 python import_cijene.py load "archives/$D3.zip" --chains "$CHAINS" | tee out.txt
+          code=${PIPESTATUS[0]}; set -e
+          test "$code" -eq 3
+          grep -q "database is" out.txt
+
+      - name: Weekly maintenance
+        run: python health_report.py maintain --full-stores
+
+      - name: Run log and history summary
+        run: |
+          python health_report.py runs --last 20
+          psql "$DATABASE_URL" -c "SELECT valid_from, count(*) FROM price_history GROUP BY 1 ORDER BY 1"
+          psql "$DATABASE_URL" -c "SELECT valid_from, count(*), count(*) FILTER (WHERE low IS NULL) AS back_to_groups FROM price_range_history GROUP BY 1 ORDER BY 1"
+
+  sizes:
+    # Plain daily loads of three real days, to see how the database grows.
+    if: ${{ inputs.measure }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python import_cijene.py init
+      - name: Load three days, sizes after each
+        run: |
+          set -e
+          mkdir -p archives
+          for d in "$D1" "$D2" "$D3"; do
+            curl -fsSL --retry 3 -o "archives/$d.zip" "https://api.cijene.dev/v0/archive/$d.zip"
+            python import_cijene.py load "archives/$d.zip" --chains "$CHAINS"
+            echo "=== sizes after $d"
+            python health_report.py stats
+            sleep 70   # give autovacuum (every minute) a chance, as on Neon between days
+            echo "=== sizes after $d, after a pause for autovacuum"
+            python health_report.py stats
+            rm "archives/$d.zip"
+          done
+          python health_report.py maintain

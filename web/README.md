@@ -1,0 +1,63 @@
+# Cijene web app (`web/`)
+
+The phone-first web app people will use. It can be installed on the home screen (PWA), works on
+weak signal with what it has already loaded, and will later be wrapped for Android with Capacitor.
+
+## What it shows
+- **Traži** (search): find a product by name, brand or barcode; Croatian letters optional.
+- **Proizvod** (product): price in every nearby store, cheapest on the yellow shelf tag, special
+  vs regular price, an honest note when an "akcija" is not the lowest price of the last 30 days,
+  and a price history chart (30, 90 or 365 days) with a spoken summary for screen readers.
+- **Košarica** (basket): totals per nearby store. Only stores that have *everything* are ranked;
+  stores missing items are listed separately with what they lack, never compared as equal.
+- **Exact or similar** (contract v1.1): when a product has a similar group, adding it asks
+  "Samo ovaj proizvod" or "Bilo koji sličan". With "similar", each store uses its cheapest
+  similar product; the basket shows it per store with a yellow "zamjena" label, its name, pack size
+  and price. A checkbox on each basket item ("Može i sličan proizvod") changes the choice later.
+- **Photos** show only with their credit ("Fotografija: …"). Sample data uses simple drawings.
+- **Akcije u blizini** (offers): discounts in nearby stores with the regular price beside them, and a
+  warning when the product was cheaper within the last 30 days.
+- **Barcode scanner** on the first screen: reads the code with the camera (`@zxing/browser`, loaded only
+  when used), says what the camera is doing, buzzes and searches.
+- **Two stores**: under the winner, what buying in two stores saves, how much longer the trip is, and
+  what remains when one's time counts too.
+- **Podijeli popis**: the shopping list as a link; the list is inside the link, nothing is stored online.
+- **Karta** (map): nearby stores on an OpenStreetMap map; a dashed pin means the store's location
+  is only known to the town. The same list sits under the map for screen readers.
+- **Moji podaci** (my data): the "data lives only on this device" note, Google sign-in (coming
+  soon, button disabled), install button, where prices come from, and deleting local data.
+- Every price shows its publication date; the footer always says "Podaci: Cijene.dev".
+
+## Sample data or the real API
+By default the app uses built-in **sample data** (real-looking products and Zagreb stores,
+invented prices). A yellow strip on every screen says so. To use the real API, create
+`web/.env.local`:
+
+```
+VITE_USE_MOCK=false
+VITE_API_BASE_URL=https://<the API address>/api/v1
+```
+
+## Commands (run inside `web/`)
+- `npm install`: download the building blocks (once).
+- `npm run dev`: open the app on your computer at http://localhost:5173.
+- `npm test`: run the automatic checks.
+- `npm run build`: make the finished files in `web/dist/` (what gets published).
+- `node scripts/make-icons.mjs`: redraw the app icons.
+
+GitHub runs the checks and the build on every push (`.github/workflows/test-web.yml`).
+
+## How it is built
+React + TypeScript + Vite, Tailwind CSS, Recharts (chart), MapLibre with OpenFreeMap tiles (map),
+IndexedDB through `idb` (data on the device), `vite-plugin-pwa` (install and offline).
+
+- `src/api/`: one typed client for `docs/API_CONTRACT.md` and the sample-data stand-in.
+- `src/screens.test.tsx`: the screens tested by the names a screen reader reads.
+- `src/lib/split.ts`, `share.ts`, `chains.ts`: two-store split, links, chain colours (tested).
+- `src/lib/basket.ts`: shopping list and the basket ranking rule (tested).
+- `src/storage/profileStore.ts`: the **device profile**. Lists and settings are stored per
+  profile, so the later Google sign-in can either link this profile to the account or keep it
+  separate and switch back after signing out, without changing how data is stored.
+- Paths are relative and routes use `#/...`, so the same build runs on Cloudflare static hosting
+  and inside the Capacitor Android wrapper.
+- `screenshots/`: the screens at phone width (375 px), with sample data.

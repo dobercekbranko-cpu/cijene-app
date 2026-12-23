@@ -1,0 +1,161 @@
+// Cijene read-only price API (docs/API_CONTRACT.md), as a Cloudflare Worker.
+
+import { Hono, type Context } from "hono";
+import { connect, type Env, type Sql } from "./db";
+import * as q from "./queries";
+import * as v from "./validate";
+import { ApiError } from "./validate";
+
+type App = { Bindings: Env; Variables: { db: () => Sql } };
+
+const app = new Hono<App>();
+
+// ---------------------------------------------------------------- CORS
+
+const FIXED_ORIGINS = ["capacitor://localhost", "https://localhost"];
+
+export function originAllowed(origin: string, env: Env): boolean {
+  if (FIXED_ORIGINS.includes(origin)) return true;
+  if (/^http:\/\/localhost(:\d{1,5})?$/.test(origin)) return true;
+  const extra = (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return extra.includes(origin);
+}
+
+app.use("*", async (c, next) => {
+  const origin = c.req.header("Origin");
+  const allowed = origin && originAllowed(origin, c.env ?? {});
+  if (c.req.method === "OPTIONS") {
+    const h: Record<string, string> = { Vary: "Origin" };
+    if (allowed) {
+      h["Access-Control-Allow-Origin"] = origin!;
+      h["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+      h["Access-Control-Allow-Headers"] = "Content-Type";
+      h["Access-Control-Max-Age"] = "86400";
+    }
+    return new Response(null, { status: 204, headers: h });
+  }
+  await next();
+  c.res.headers.append("Vary", "Origin");
+  if (allowed) c.res.headers.set("Access-Control-Allow-Origin", origin!);
+});
+
+// ---------------------------------------------------------------- database per request
+
+app.use("/api/v1/*", async (c, next) => {
+  // Connect only when an endpoint actually needs the database (not for bad parameters).
+  let sql: Sql | undefined;
+  c.set("db", () => (sql ??= connect(c.env ?? {})));
+  try {
+    await next();
+  } finally {
+    if (sql) {
+      const closing = sql.end({ timeout: 1 });
+      try {
+        c.executionCtx.waitUntil(closing);
+      } catch {
+        await closing; // not on Workers (e.g. Node): just wait
+      }
+    }
+  }
+});
+
+const db = (c: Context<App>): Sql => c.get("db")();
+
+const ok = (c: Context<App>, body: unknown, cacheSeconds = 300) => {
+  c.header("Cache-Control", `public, max-age=${cacheSeconds}`);
+  return c.json(body);
+};
+
+// ---------------------------------------------------------------- endpoints
+
+app.get("/api/v1/meta", async (c) => ok(c, await q.meta(db(c))));
+
+app.get("/api/v1/search", async (c) => {
+  const words = v.searchWords(c.req.query("q"));
+  const limit = v.limit(c.req.query("limit"), 20, 50);
+  const chains = v.chains(c.req.query("chains"));
+  const place = v.optionalPlace(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  return ok(c, await q.search(db(c), words, chains, limit, place));
+});
+
+app.get("/api/v1/stores/near", async (c) => {
+  const p = v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const chains = v.chains(c.req.query("chains"));
+  return ok(c, { stores: await q.storesNear(db(c), p, chains) });
+});
+
+app.get("/api/v1/places", async (c) => {
+  const text = v.placeQuery(c.req.query("q"));
+  return ok(c, await q.places(db(c), text), 3600);
+});
+
+app.get("/api/v1/offers", async (c) => {
+  const p = v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const chains = v.chains(c.req.query("chains"));
+  const limit = v.limit(c.req.query("limit"), 40, 100);
+  return ok(c, await q.offers(db(c), p, chains, limit));
+});
+
+const notFound = () => new ApiError(404, "product_not_found", "Proizvod nije pronađen.");
+
+app.get("/api/v1/products/:key/prices", async (c) => {
+  const key = v.productKey(c.req.param("key"), false);
+  const p = v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const sql = db(c);
+  const [r] = await q.resolve(sql, [key]);
+  if (r.pid === null) throw notFound();
+  const [product, prices, similar] = await Promise.all([
+    q.product(sql, r.pid),
+    q.productPrices(sql, r.pid, p),
+    r.gid !== null ? q.similarNearby(sql, r.pid, r.gid, p) : Promise.resolve([]),
+  ]);
+  if (!product) throw notFound();
+  return ok(c, { product, prices, similar });
+});
+
+app.get("/api/v1/products/:key/history", async (c) => {
+  const key = v.productKey(c.req.param("key"), false);
+  const days = v.historyDays(c.req.query("days"));
+  const sql = db(c);
+  const [r] = await q.resolve(sql, [key]);
+  if (r.pid === null) throw notFound();
+  return ok(c, await q.history(sql, r.pid, days), 3600);
+});
+
+const MAX_BODY_BYTES = 32 * 1024;
+
+app.post("/api/v1/basket", async (c) => {
+  const text = await c.req.text();
+  if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "body_too_large", "Zahtjev je prevelik.");
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new ApiError(400, "invalid_json", "Tijelo zahtjeva mora biti ispravan JSON.");
+  }
+  const req = v.basket(body);
+  c.header("Cache-Control", "no-store");
+  return c.json(await q.basket(db(c), req.items, req.place, req.maxStores));
+});
+
+// ---------------------------------------------------------------- errors
+
+app.notFound((c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ error: "Nepostojeća adresa API-ja.", code: "not_found" }, 404);
+});
+
+app.onError((err, c) => {
+  c.header("Cache-Control", "no-store");
+  if (err instanceof ApiError) return c.json({ error: err.message, code: err.code }, err.status);
+  console.error("API error:", err);
+  const code = (err as any)?.code;
+  if (typeof code === "string" && /^(ECONN|ENOTFOUND|ETIMEDOUT|CONNECT_TIMEOUT|CONNECTION_)/.test(code))
+    return c.json({ error: "Baza podataka trenutno nije dostupna. Pokušajte ponovno.", code: "database_unavailable" }, 503);
+  return c.json(
+    { error: "Došlo je do greške na poslužitelju. Pokušajte ponovno za nekoliko trenutaka.", code: "internal_error" },
+    500,
+  );
+});
+
+export default app;

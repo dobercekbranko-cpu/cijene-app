@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
+import maplibregl from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import { useApp, useNear } from '../state/AppState'
+import { useAsync } from '../lib/useAsync'
+import { formatDistance, plural } from '../lib/format'
+import { ApproxBadge, ChainName, ErrorNote, PageTitle, PublishedOn, Spinner, chainColor } from '../components/bits'
+import type { Store } from '../api'
+
+// Free OpenStreetMap-based vector tiles, no key needed. Attribution comes with the style.
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+
+/** A rough circle polygon for the search radius. */
+type CircleFeature = { type: 'Feature'; properties: Record<string, never>; geometry: { type: 'Polygon'; coordinates: [number, number][][] } }
+function circle(lat: number, lon: number, km: number, steps = 64): CircleFeature {
+  const coords: [number, number][] = []
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * 2 * Math.PI
+    const dLat = (km / 111.32) * Math.sin(a)
+    const dLon = (km / (111.32 * Math.cos((lat * Math.PI) / 180))) * Math.cos(a)
+    coords.push([lon + dLon, lat + dLat])
+  }
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [coords] } }
+}
+
+export default function MapPage() {
+  const { api, setPlace } = useApp()
+  const near = useNear()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const picking = params.get('odabir') === '1'
+  const state = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  const stores = state.status === 'done' ? state.value.stores : []
+  const [active, setActive] = useState<number | null>(null)
+
+  const box = useRef<HTMLDivElement>(null)
+  const map = useRef<maplibregl.Map | null>(null)
+  const markers = useRef<maplibregl.Marker[]>([])
+  const [mapError, setMapError] = useState(false)
+  const pickingRef = useRef(picking)
+  pickingRef.current = picking
+
+  // Create the map once.
+  useEffect(() => {
+    if (!box.current || !near) return
+    let m: maplibregl.Map
+    try {
+      m = new maplibregl.Map({
+        container: box.current,
+        style: STYLE_URL,
+        center: [near.lon, near.lat],
+        zoom: 13,
+        attributionControl: { compact: false },
+        cooperativeGestures: false,
+      })
+    } catch {
+      setMapError(true)
+      return
+    }
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    m.on('error', (e) => {
+      if (String((e as { error?: Error }).error?.message ?? '').match(/style|Failed to fetch/i)) setMapError(true)
+    })
+    m.on('click', (e) => {
+      if (!pickingRef.current) return
+      setPlace({ lat: e.lngLat.lat, lon: e.lngLat.lng, label: 'Točka na karti', source: 'map' })
+      setParams({}, { replace: true })
+    })
+    map.current = m
+    return () => {
+      m.remove()
+      map.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Draw the radius and the person's point whenever they change.
+  useEffect(() => {
+    const m = map.current
+    if (!m || !near) return
+    const draw = () => {
+      const data = circle(near.lat, near.lon, near.radius_km)
+      const src = m.getSource('radius') as maplibregl.GeoJSONSource | undefined
+      if (src) src.setData(data)
+      else {
+        m.addSource('radius', { type: 'geojson', data })
+        m.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#0a6c80', 'fill-opacity': 0.07 } })
+        m.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#0a6c80', 'line-width': 2, 'line-dasharray': [2, 1.5] } })
+      }
+      const b = data.geometry.coordinates[0].reduce(
+        (acc: maplibregl.LngLatBounds, [x, y]: [number, number]) => acc.extend([x, y]),
+        new maplibregl.LngLatBounds([near.lon, near.lat], [near.lon, near.lat]),
+      )
+      m.fitBounds(b, { padding: 24, duration: 0 })
+    }
+    if (m.isStyleLoaded()) draw()
+    else m.once('load', draw)
+  }, [near?.lat, near?.lon, near?.radius_km]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Markers: the person and every store. Approximate (town-level) stores get a dashed pin.
+  useEffect(() => {
+    const m = map.current
+    if (!m || !near) return
+    markers.current.forEach((mk) => mk.remove())
+    markers.current = []
+    const me = document.createElement('div')
+    me.className = 'me-pin'
+    me.setAttribute('aria-hidden', 'true')
+    markers.current.push(new maplibregl.Marker({ element: me }).setLngLat([near.lon, near.lat]).addTo(m))
+    for (const s of stores) {
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.className = `store-pin${s.location_precision === 'town' ? ' approx' : ''}${active === s.id ? ' active' : ''}`
+      el.style.background = chainColor(s.chain)
+      el.setAttribute('aria-label', `${s.chain_name}, ${s.address}${s.location_precision === 'town' ? ', približna lokacija' : ''}`)
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        setActive(s.id)
+        document.getElementById(`store-${s.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      })
+      markers.current.push(new maplibregl.Marker({ element: el, anchor: 'bottom-left' }).setLngLat([s.lon, s.lat]).addTo(m))
+    }
+  }, [stores, active, near?.lat, near?.lon]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <PageTitle>Trgovine u blizini</PageTitle>
+        <p className="mt-1 text-ink-soft">
+          U krugu od {near?.radius_km} km oko mjesta „{near?.label}”.
+        </p>
+      </div>
+
+      {picking && (
+        <div role="status" className="flex items-center justify-between gap-3 rounded-xl bg-tag px-4 py-2 font-semibold">
+          Dodirnite kartu na mjestu gdje kupujete.
+          <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => setParams({}, { replace: true })}>
+            Odustani
+          </button>
+        </div>
+      )}
+
+      <div className="relative overflow-hidden rounded-2xl border border-line bg-sea-wash">
+        <div
+          ref={box}
+          className={`h-[46vh] min-h-72 w-full ${picking ? 'cursor-crosshair' : ''}`}
+          role="region"
+          aria-label="Karta trgovina. Isti popis trgovina nalazi se ispod karte."
+        />
+        {mapError && (
+          <p className="absolute inset-x-3 bottom-10 rounded-lg bg-card p-3 text-sm shadow">
+            Karta se ne može učitati bez interneta. Popis trgovina ispod i dalje radi.
+          </p>
+        )}
+      </div>
+      <p className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft">
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block size-3 rounded-full border-2 border-dashed border-ink-soft" />
+          Isprekidani rub: približna lokacija (poznat samo grad)
+        </span>
+      </p>
+
+      {state.status === 'error' && <ErrorNote message={state.message} />}
+      {state.status === 'loading' && <Spinner label="Tražim trgovine…" />}
+      {state.status === 'done' && (
+        <section aria-labelledby="list-h">
+          <h2 id="list-h" className="mb-2 font-display text-xl font-bold">
+            {stores.length} {plural(stores.length, 'trgovina', 'trgovine', 'trgovina')}, najbliže prve
+          </h2>
+          {stores.length === 0 && <p>Nema trgovina u ovom krugu. Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.</p>}
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+            {stores.map((s) => (
+              <StoreItem key={s.id} s={s} active={active === s.id} onShow={() => {
+                setActive(s.id)
+                map.current?.flyTo({ center: [s.lon, s.lat], zoom: 15 })
+                box.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              }} />
+            ))}
+          </ul>
+          <button type="button" onClick={() => navigate('/kosarica')} className="mt-4 min-h-12 w-full rounded-xl bg-sea font-semibold text-white hover:bg-sea-dark">
+            Usporedi košaricu u ovim trgovinama
+          </button>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function StoreItem({ s, active, onShow }: { s: Store; active: boolean; onShow: () => void }) {
+  return (
+    <li id={`store-${s.id}`} className={`flex items-center gap-3 px-4 py-3 ${active ? 'bg-tag/25' : ''}`}>
+      <div className="min-w-0 flex-1">
+        <ChainName code={s.chain} name={s.chain_name} />
+        {s.type && <span className="text-sm text-ink-soft"> ({s.type})</span>}
+        <p className="text-ink-soft">
+          {s.address}, {s.city}
+        </p>
+        <p className="text-sm text-ink-soft">
+          {formatDistance(s.distance_km, s.location_precision)}
+          {s.location_precision === 'town' && <ApproxBadge />}
+          {', cjenik: '}
+          <PublishedOn date={s.price_date} />
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onShow}
+        className="min-h-11 shrink-0 rounded-lg border px-3 text-sm font-semibold text-sea hover:bg-sea-wash"
+        style={{ borderColor: chainColor(s.chain) }}
+        aria-label={`Pokaži na karti: ${s.chain_name}, ${s.address}`}
+      >
+        Na karti
+      </button>
+    </li>
+  )
+}

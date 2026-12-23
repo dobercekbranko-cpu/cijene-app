@@ -1,0 +1,296 @@
+-- Croatian supermarket price comparison: database schema (PostgreSQL + PostGIS)
+-- Safe to run many times (everything is IF NOT EXISTS / OR REPLACE).
+--
+-- Space-saving design (version 2, 24 Nov 2026), based on the real archive of 23 Nov 2026:
+-- stores of one chain mostly charge the same price (Kaufland, Spar, Lidl: 97-99% of store
+-- prices match the chain's usual price; Konzum has 3 main price groups by store type).
+--   * price_groups     stores that share one price list; worked out by the importer each day
+--   * group_prices     ONE price per product per group
+--   * price_variants   the store prices that differ from their group: one row per product and
+--                      price, with the list of stores that have it (since 22 Dec 2026)
+--   * stores.item_ids  which products each store actually lists (small stores list far fewer)
+-- The view store_prices puts these back together into "price of product X in store Y".
+
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TABLE IF NOT EXISTS chains (
+  code text PRIMARY KEY,                 -- archive folder name, e.g. 'konzum', 'kaufland'
+  name text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS price_groups (
+  id          serial PRIMARY KEY,
+  chain_code  text NOT NULL REFERENCES chains(code),
+  label       text,                      -- e.g. 'konzum group 2: 350 stores, mostly mali'
+  store_count int,                       -- 0 = no store uses the group any more
+  updated     date                       -- last load; for an empty group the day it became empty
+);
+
+CREATE TABLE IF NOT EXISTS stores (
+  id             serial PRIMARY KEY,
+  chain_code     text NOT NULL REFERENCES chains(code),
+  store_code     text NOT NULL,          -- the chain's own store id
+  type           text,                   -- e.g. 'mali', 'super', 'hipermarket'
+  address        text,
+  city           text,
+  zipcode        text,
+  location       geography(Point, 4326), -- filled in by geocode_stores.py
+  geocode_tried  date,                   -- so failed lookups are not repeated daily
+  geocode_level  text,                   -- how exact location is: address / street / town / none (not found)
+  price_group_id int REFERENCES price_groups(id),
+  item_ids       int[],                  -- chain_items.id of every product this store lists
+  last_seen      date,                   -- last archive the store appeared in
+  UNIQUE (chain_code, store_code)
+);
+-- Added 26 Nov 2026 for databases created before the column existed.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS geocode_level text;
+-- Added 10 Dec 2026: chain_items.id of products this store lists but has out of stock
+-- (sorted). Kept here instead of one store_exceptions row each: Plodine and Gavranovic
+-- list millions of out-of-stock products. NULL = none.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS unavailable_ids int[];
+-- Stores found by the first geocoder (exact address search) count as address-level.
+UPDATE stores SET geocode_level = 'address' WHERE location IS NOT NULL AND geocode_level IS NULL;
+CREATE INDEX IF NOT EXISTS stores_location_gix ON stores USING gist (location);
+
+CREATE TABLE IF NOT EXISTS chain_items (
+  id          serial PRIMARY KEY,
+  chain_code  text NOT NULL REFERENCES chains(code),
+  item_code   text NOT NULL,             -- the chain's own product id
+  ean         text,                      -- real barcode only; NULL when the chain has none
+  name        text NOT NULL,
+  search_name text NOT NULL,             -- lowercase, without diacritics
+  brand       text,
+  category    text,
+  unit        text,
+  quantity    text,
+  UNIQUE (chain_code, item_code)
+);
+CREATE INDEX IF NOT EXISTS chain_items_ean_idx ON chain_items (ean);
+CREATE INDEX IF NOT EXISTS chain_items_search_gix ON chain_items USING gin (search_name gin_trgm_ops);
+-- Search by brand ("kras" finds brand "Kraš"): same expression as in api/src/queries.ts.
+CREATE INDEX IF NOT EXISTS chain_items_brand_gix ON chain_items
+  USING gin ((translate(lower(brand), 'čćšžđ', 'ccszd')) gin_trgm_ops);
+
+-- The usual price of a product in a price group.
+CREATE TABLE IF NOT EXISTS group_prices (
+  group_id          int NOT NULL REFERENCES price_groups(id),
+  item_id           int NOT NULL REFERENCES chain_items(id),
+  price             numeric(10,2) NOT NULL,
+  unit_price        numeric(10,2),
+  special_price     numeric(10,2),        -- discounted price, if any
+  anchor_price      numeric(10,2),        -- "bazna cijena" (base price) since 17 Nov 2026
+  anchor_price_date date,
+  best_price_30     numeric(10,2),        -- lowest price in the last 30 days
+  sale_type         text,                 -- e.g. 'akcija', as the chain names it
+  PRIMARY KEY (group_id, item_id)
+);
+
+-- Store prices that differ from their group. One row per product and price, with the sorted
+-- list of the stores that have it: a store price then takes 4 bytes instead of a 116-byte row
+-- of its own (Plodine and Studenac have over a million each). When a store is on a row, ALL
+-- the row's columns are the store's own values. Out of stock: stores.unavailable_ids.
+CREATE TABLE IF NOT EXISTS price_variants (
+  item_id           int NOT NULL REFERENCES chain_items(id),
+  store_ids         int[] NOT NULL,
+  price             numeric(10,2) NOT NULL,
+  unit_price        numeric(10,2),
+  special_price     numeric(10,2),
+  anchor_price      numeric(10,2),
+  anchor_price_date date,
+  best_price_30     numeric(10,2),
+  sale_type         text
+);
+
+-- Until 22 Dec 2026 store_exceptions was a table with one row per store and product. Its rows
+-- move to price_variants once; it is only dropped when every price reads back the same.
+DO $$
+DECLARE wrong bigint;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_class WHERE oid = to_regclass('store_exceptions') AND relkind = 'r') THEN
+    IF EXISTS (SELECT 1 FROM price_variants) THEN
+      RAISE EXCEPTION 'price_variants already has rows, store_exceptions is left alone';
+    END IF;
+    -- Older rows could say "out of stock"; that lives in stores.unavailable_ids now.
+    UPDATE stores s SET unavailable_ids = x.ids
+      FROM (SELECT store_id, array_agg(item_id ORDER BY item_id) AS ids FROM store_exceptions
+            WHERE available IS FALSE GROUP BY 1) x
+      WHERE s.id = x.store_id AND s.unavailable_ids IS NULL;
+    INSERT INTO price_variants
+      SELECT item_id, array_agg(store_id ORDER BY store_id), price, unit_price, special_price,
+             anchor_price, anchor_price_date, best_price_30, sale_type
+      FROM store_exceptions
+      GROUP BY item_id, price, unit_price, special_price, anchor_price, anchor_price_date,
+               best_price_30, sale_type;
+    SELECT count(*) INTO wrong FROM (
+      (SELECT store_id, item_id, price, unit_price, special_price, anchor_price,
+              anchor_price_date, best_price_30, sale_type FROM store_exceptions
+       EXCEPT ALL
+       SELECT u.id, item_id, price, unit_price, special_price, anchor_price,
+              anchor_price_date, best_price_30, sale_type
+       FROM price_variants v, unnest(v.store_ids) AS u(id))
+      UNION ALL
+      (SELECT u.id, item_id, price, unit_price, special_price, anchor_price,
+              anchor_price_date, best_price_30, sale_type
+       FROM price_variants v, unnest(v.store_ids) AS u(id)
+       EXCEPT ALL
+       SELECT store_id, item_id, price, unit_price, special_price, anchor_price,
+              anchor_price_date, best_price_30, sale_type FROM store_exceptions)) d;
+    IF wrong > 0 THEN
+      RAISE EXCEPTION 'moving store_exceptions: % prices differ, nothing changed', wrong;
+    END IF;
+    DROP VIEW IF EXISTS store_prices;
+    DROP TABLE store_exceptions;
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS price_variants_item_idx ON price_variants (item_id);
+
+-- The same prices, one row per store, for queries that look up a store and a product.
+CREATE OR REPLACE VIEW store_exceptions AS
+SELECT u.store_id, v.item_id, v.price, v.unit_price, v.special_price, v.anchor_price,
+       v.anchor_price_date, v.best_price_30, v.sale_type, NULL::boolean AS available
+FROM price_variants v CROSS JOIN LATERAL unnest(v.store_ids) AS u(store_id);
+
+-- One row only when a group's price changes.
+CREATE TABLE IF NOT EXISTS price_history (
+  group_id      int NOT NULL REFERENCES price_groups(id),
+  item_id       int NOT NULL REFERENCES chain_items(id),
+  valid_from    date NOT NULL,
+  price         numeric(10,2),           -- empty = from this day the group no longer lists the product
+  special_price numeric(10,2),
+  PRIMARY KEY (group_id, item_id, valid_from)
+);
+ALTER TABLE price_history ALTER COLUMN price DROP NOT NULL;  -- was NOT NULL until 22 Dec 2026
+
+-- Lowest and highest price of a product in a chain, on days when single stores went below or
+-- above all price groups of the chain. One row only when it changes; empty prices = from this
+-- day the groups' own prices (price_history) are the lowest and highest again.
+CREATE TABLE IF NOT EXISTS price_range_history (
+  item_id    int NOT NULL REFERENCES chain_items(id),
+  valid_from date NOT NULL,
+  low        numeric(10,2),
+  high       numeric(10,2),
+  PRIMARY KEY (item_id, valid_from)
+);
+ALTER TABLE chains ADD COLUMN IF NOT EXISTS ranges_since date;  -- first day in price_range_history
+
+-- Store prices up to chains.ranges_since; nothing is added any more since 22 Dec 2026
+-- (one row per store price would not fit the free database with all chains).
+-- One row when a store's exception started or changed; price NULL = back to the group price.
+CREATE TABLE IF NOT EXISTS store_exception_history (
+  store_id      int NOT NULL REFERENCES stores(id),
+  item_id       int NOT NULL REFERENCES chain_items(id),
+  valid_from    date NOT NULL,
+  price         numeric(10,2),
+  special_price numeric(10,2),
+  available     boolean,
+  PRIMARY KEY (store_id, item_id, valid_from)
+);
+
+-- Price of each product in each store, put back together.
+-- Filter it by store_id (e.g. stores near the user) to keep it fast.
+CREATE OR REPLACE VIEW store_prices AS
+SELECT s.id AS store_id,
+       g.item_id,
+       CASE WHEN e.store_id IS NULL THEN g.price             ELSE e.price             END AS price,
+       CASE WHEN e.store_id IS NULL THEN g.unit_price        ELSE e.unit_price        END AS unit_price,
+       CASE WHEN e.store_id IS NULL THEN g.special_price     ELSE e.special_price     END AS special_price,
+       CASE WHEN e.store_id IS NULL THEN g.anchor_price      ELSE e.anchor_price      END AS anchor_price,
+       CASE WHEN e.store_id IS NULL THEN g.anchor_price_date ELSE e.anchor_price_date END AS anchor_price_date,
+       CASE WHEN e.store_id IS NULL THEN g.best_price_30     ELSE e.best_price_30     END AS best_price_30,
+       CASE WHEN e.store_id IS NULL THEN g.sale_type         ELSE e.sale_type         END AS sale_type,
+       coalesce(e.available, true) AND NOT coalesce(li.item_id = ANY(s.unavailable_ids), false) AS available,
+       e.store_id IS NOT NULL AS is_exception,
+       s.last_seen AS price_date
+FROM stores s
+CROSS JOIN LATERAL unnest(s.item_ids) AS li(item_id)
+JOIN group_prices g ON g.group_id = s.price_group_id AND g.item_id = li.item_id
+LEFT JOIN store_exceptions e ON e.store_id = s.id AND e.item_id = li.item_id;
+
+-- ================================================================ Products (added 26 Nov 2026)
+-- One shared product list across chains, filled by match_products.py after each import.
+-- chain_items stays as the importer writes it; match_products.py only sets the three
+-- columns product_id, match_hash and match_method.
+--   * products                same real barcode = same product; items without a barcode are
+--                             matched by name + brand + size (auto only above a measured score)
+--   * similar_groups          "any similar product" for a shopping-list item (rule of
+--                             26 Nov 2026): same kind, pack size within about 15%, compared per
+--                             kg or litre, never mixing organic / lactose-free / diet / flavoured
+--                             versions with normal ones; only groups spanning 2+ chains. API key g:<id>
+--   * product_match_review    borderline proposals, decided with `match_products.py review`
+--   * product_photos          one photo per product and source (product_photos.py)
+
+CREATE TABLE IF NOT EXISTS similar_groups (
+  id              serial PRIMARY KEY,           -- stable: kept when the groups are rebuilt
+  label           text NOT NULL,                -- kind words and size, e.g. 'mlijeko 3.2% 1000 ml'
+  size_amount     numeric(12,3),                -- the seed product's pack size (members within 15%)
+  size_unit       text,                         -- 'g', 'ml', 'kom'; NULL with sold_by_weight
+  sold_by_weight  boolean NOT NULL DEFAULT false,
+  seed_product_id int,                          -- the product the others were compared with
+  created         date NOT NULL DEFAULT current_date
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id             serial PRIMARY KEY,
+  gtin           text UNIQUE,                -- normalised barcode (13 digits, or 14); NULL = no shared barcode
+  name           text NOT NULL,              -- display name, taken from one of its chain items
+  norm_name      text,                       -- name words without brand, size, diacritics
+  brand          text,
+  size_amount    numeric(12,3),              -- whole pack, in size_unit
+  size_unit      text,                       -- 'g', 'ml' or 'kom'
+  sold_by_weight boolean NOT NULL DEFAULT false,  -- priced per kg: compare unit_price per kg
+  private_label  boolean NOT NULL DEFAULT false,  -- a chain's own brand
+  own_chain      text,                       -- whose own brand
+  category       text,
+  similar_group_id int REFERENCES similar_groups(id) ON DELETE SET NULL,
+  created        date NOT NULL DEFAULT current_date
+);
+CREATE INDEX IF NOT EXISTS products_similar_idx ON products (similar_group_id) WHERE similar_group_id IS NOT NULL;
+
+ALTER TABLE chain_items ADD COLUMN IF NOT EXISTS product_id int REFERENCES products(id);
+ALTER TABLE chain_items ADD COLUMN IF NOT EXISTS match_hash int;     -- item fields when last matched
+ALTER TABLE chain_items ADD COLUMN IF NOT EXISTS match_method text;  -- ean / name / review / new
+CREATE INDEX IF NOT EXISTS chain_items_product_idx ON chain_items (product_id);
+
+CREATE TABLE IF NOT EXISTS product_match_review (
+  id                serial PRIMARY KEY,
+  kind              text NOT NULL,           -- 'same' (identical product) or 'similar' (similar group)
+  item_id           int NOT NULL REFERENCES chain_items(id) ON DELETE CASCADE,
+  candidate_item_id int NOT NULL REFERENCES chain_items(id) ON DELETE CASCADE,
+  score             real NOT NULL,
+  reason            text,                    -- warnings, e.g. 'brand unknown, size unknown'
+  status            text NOT NULL DEFAULT 'open',  -- open / accepted / rejected
+  created           date NOT NULL DEFAULT current_date,
+  decided           date,
+  UNIQUE (kind, item_id, candidate_item_id)
+);
+
+-- Photos. source: 'openfoodfacts' now; later e.g. 'manufacturer'
+-- (see product_photos.py). image_url NULL = looked up, nothing found.
+-- source 'blocked' + removed = removed on request: no source may add a photo again.
+CREATE TABLE IF NOT EXISTS product_photos (
+  id             serial PRIMARY KEY,
+  product_id     int NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  gtin           text,                       -- barcode used for the lookup
+  source         text NOT NULL,
+  image_url      text,
+  thumb_url      text,
+  source_page    text,                       -- page showing the photo, its authors and licence
+  licence        text,
+  removed        boolean NOT NULL DEFAULT false,
+  removed_reason text,
+  removed_on     date,
+  checked        date NOT NULL DEFAULT current_date,
+  UNIQUE (product_id, source)
+);
+
+-- The photo the app shows: best source first, never a removed one.
+CREATE OR REPLACE VIEW product_image AS
+SELECT DISTINCT ON (f.product_id) f.product_id, f.image_url, f.thumb_url, f.source,
+       f.source_page, f.licence
+FROM product_photos f
+WHERE f.image_url IS NOT NULL AND NOT f.removed
+  AND NOT EXISTS (SELECT 1 FROM product_photos b
+                  WHERE b.product_id = f.product_id AND b.source = 'blocked')
+ORDER BY f.product_id,
+         CASE WHEN f.source = 'manufacturer' THEN 0 WHEN f.source = 'openfoodfacts' THEN 1 ELSE 2 END;

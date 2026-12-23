@@ -1,0 +1,21 @@
+# Cloudflare Worker settings for the Cijene API; see api/README.md, "Publishing".
+name = "cijene-api"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Database connection through Hyperdrive (connection pool in front of Neon).
+# Replace the id with the one printed by:  npx wrangler hyperdrive create cijene-db --connection-string="..."
+# Locally and in tests, `wrangler dev` uses the address in the environment variable
+# CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE instead.
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "00000000000000000000000000000000"
+
+[vars]
+# The web app's address(es), comma-separated, e.g. "https://cijene.pages.dev".
+# localhost, capacitor://localhost and https://localhost are always allowed.
+ALLOWED_ORIGINS = ""
+
+[observability]
+enabled = true

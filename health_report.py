@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Watch the daily import: record each run, compare it with the previous one, report sizes.
+
+  python health_report.py runs  [--last 10]      the latest runs, one line per chain
+  python health_report.py stats                  table sizes, dead rows, writes per table
+  python health_report.py maintain [--full-stores]   weekly clean-up (VACUUM ANALYZE)
+All read DATABASE_URL.
+
+import_cijene.py calls record_and_check() at the end of every `load`. A run FAILS (exit
+code 3, so GitHub sends an e-mail) when, for a wanted chain:
+  * its store count or price-row count fell by more than 20 % since the previous load, or
+  * it is in none of the archives of the last few days (it "disappeared"), or
+  * the database is larger than 800 MB (Neon's free plan stops at 1 GB).
+Data that loaded fine stays loaded: each chain is committed on its own before the check.
+"""
+import argparse
+import os
+import sys
+
+DROP_LIMIT = 0.20     # fail when a chain loses more than 20 % of its stores or prices
+# Fail above this; Neon free plan: 1 GB per project. SIZE_ALARM_MB lets the test job try it.
+SIZE_LIMIT_MB = float(os.environ.get("SIZE_ALARM_MB") or 800)
+
+# Our own tables (schema.sql belongs to another part of the project; safe to run many times).
+TABLES_SQL = """
+CREATE TABLE IF NOT EXISTS import_runs (
+  id            serial PRIMARY KEY,
+  started       timestamptz NOT NULL DEFAULT now(),
+  archive_date  date NOT NULL,          -- the archive the job was asked to load
+  cities        text NOT NULL DEFAULT '',
+  db_mb         numeric(8,1),           -- database size after the run
+  seconds       int,
+  ok            boolean,
+  problems      text                    -- why the run failed, one per line
+);
+CREATE TABLE IF NOT EXISTS import_run_chains (
+  run_id            int NOT NULL REFERENCES import_runs(id) ON DELETE CASCADE,
+  chain             text NOT NULL,      -- as asked for in CHAINS, e.g. 'konzum'
+  status            text NOT NULL,      -- loaded / fallback / stale / missing / older / skipped
+  source_date       date,               -- archive the prices came from
+  stores            int,
+  price_rows        int,                -- store prices in the archive (before grouping)
+  price_groups      int,
+  group_prices      int,
+  store_exceptions  int,
+  history_rows      int,                -- rows added to the two history tables
+  stores_rewritten  int,                -- stores whose product list or group changed
+  seconds           int,
+  note              text,
+  PRIMARY KEY (run_id, chain)
+);
+"""
+
+STATUS_WORDS = {
+    "loaded": "loaded",
+    "fallback": "loaded from an earlier archive",
+    "stale": "not in this archive; already have its newest earlier prices",
+    "missing": "MISSING from every recent archive",
+    "older": "skipped: the database already has newer prices",
+    "skipped": "skipped (files incomplete)",
+}
+
+
+def ensure_tables(conn):
+    conn.execute(TABLES_SQL)
+
+
+def db_mb(cur):
+    cur.execute("SELECT pg_database_size(current_database())")
+    return cur.fetchone()[0] / 1e6
+
+
+def pct(new, old):
+    if not old:
+        return ""
+    return f" ({(new - old) / old:+.0%})"
+
+
+def record_and_check(conn, archive_date, cities, wanted, results, seconds, fallback_days):
+    """results: {wanted chain: dict(status, chain, source_date, stores, price_rows, ...)}.
+    Records the run, prints a summary (also to the GitHub job summary) and returns the
+    list of problems (empty = healthy)."""
+    ensure_tables(conn)
+    cur = conn.cursor()
+    size = db_mb(cur)
+    problems, warnings = [], []
+    for w in wanted:
+        r = results.get(w) or {"status": "missing"}
+        cur.execute(
+            """SELECT c.stores, c.price_rows, c.source_date FROM import_run_chains c
+               JOIN import_runs r ON r.id = c.run_id
+               WHERE c.chain = %s AND c.status IN ('loaded', 'fallback') AND c.stores > 0
+                 AND r.cities = %s
+               ORDER BY r.id DESC LIMIT 1""", (w, cities))
+        prev = cur.fetchone()
+        st = r["status"]
+        if st in ("loaded", "fallback") and prev:
+            for label, new, old in (("stores", r["stores"], prev[0]),
+                                    ("store prices", r["price_rows"], prev[1])):
+                if old and new < old * (1 - DROP_LIMIT):
+                    problems.append(f"{w}: {label} fell from {old:,} to {new:,} "
+                                    f"({(new - old) / old:+.0%}) since the load of {prev[2]}")
+        if st == "missing":
+            cur.execute("SELECT max(last_seen) FROM stores WHERE chain_code = %s", (r.get("chain") or w,))
+            last = cur.fetchone()[0]
+            where = (f"nor in the {fallback_days} days before" if fallback_days
+                     else "(earlier archives were not tried)")
+            problems.append(f"{w}: not in the archive of {archive_date} {where}; "
+                            f"its stores still show prices from {last or 'never'}")
+        if st == "fallback":
+            warnings.append(f"{w}: not in the archive of {archive_date}; "
+                            f"loaded from the archive of {r['source_date']}")
+        if st == "stale":
+            warnings.append(f"{w}: not in the archive of {archive_date}; its prices are from "
+                            f"{r['source_date']} (newest available, already loaded)")
+        if st == "older":
+            warnings.append(f"{w}: archive {archive_date} is older than the prices in the database "
+                            f"({r['source_date']}); nothing written")
+        if st == "skipped":
+            problems.append(f"{w}: files incomplete in the archive ({r.get('note')})")
+        r["prev"] = prev
+    if size > SIZE_LIMIT_MB:
+        problems.append(f"database is {size:.0f} MB, above the {SIZE_LIMIT_MB} MB alarm "
+                        f"(Neon free plan stops at 1 GB)")
+
+    cur.execute("""INSERT INTO import_runs(archive_date, cities, db_mb, seconds, ok, problems)
+                   VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (archive_date, cities, round(size, 1), int(seconds), not problems,
+                 "\n".join(problems) or None))
+    run_id = cur.fetchone()[0]
+    for w in wanted:
+        r = results.get(w) or {"status": "missing"}
+        cur.execute(
+            """INSERT INTO import_run_chains(run_id, chain, status, source_date, stores, price_rows,
+                 price_groups, group_prices, store_exceptions, history_rows, stores_rewritten,
+                 seconds, note) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (run_id, w, r["status"], r.get("source_date"), r.get("stores"), r.get("price_rows"),
+             r.get("price_groups"), r.get("group_prices"), r.get("store_exceptions"),
+             r.get("history_rows"), r.get("stores_rewritten"), r.get("seconds"), r.get("note")))
+    conn.commit()
+
+    # Summary, in words first, then a table.
+    head = (f"Import of the {archive_date} archive: "
+            + ("everything looks normal." if not problems else f"{len(problems)} PROBLEM(S)."))
+    md = [f"## {head}", "",
+          f"Database size: **{size:.0f} MB** of the 1 GB free plan (alarm at {SIZE_LIMIT_MB} MB). "
+          f"Run time {int(seconds) // 60} min {int(seconds) % 60} s.", ""]
+    if problems:
+        md += ["### Problems (the job is marked as failed)"] + [f"- {p}" for p in problems] + [""]
+    if warnings:
+        md += ["### Notes"] + [f"- {p}" for p in warnings] + [""]
+    md += ["| Chain | Status | Prices from | Stores | Store prices | Groups | History rows |",
+           "|---|---|---|---|---|---|---|"]
+    print("\n" + head)
+    print(f"database size: {size:.0f} MB (alarm at {SIZE_LIMIT_MB} MB; Neon free plan: 1 GB)")
+    for w in wanted:
+        r = results.get(w) or {"status": "missing"}
+        prev = r.get("prev")
+        stores = r.get("stores")
+        rows = r.get("price_rows")
+        s_txt = f"{stores:,}{pct(stores, prev and prev[0])}" if stores is not None else "-"
+        p_txt = f"{rows:,}{pct(rows, prev and prev[1])}" if rows is not None else "-"
+        hist = r.get("history_rows")
+        md.append(f"| {w} | {STATUS_WORDS.get(r['status'], r['status'])} | {r.get('source_date') or '-'} "
+                  f"| {s_txt} | {p_txt} | {r.get('price_groups') or '-'} "
+                  f"| {hist if hist is not None else '-'} |")
+        print(f"  {w}: {STATUS_WORDS.get(r['status'], r['status'])}; prices from "
+              f"{r.get('source_date') or '-'}; stores {s_txt}; store prices {p_txt}")
+    for p in warnings:
+        print("  note:", p)
+    for p in problems:
+        print("  PROBLEM:", p)
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::error title=Import health check::{p}")  # shown at the top of the run page
+    out = os.environ.get("GITHUB_STEP_SUMMARY")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
+    return problems
+
+
+# ---------------------------------------------------------------- maintenance commands
+
+def show_runs(conn, last):
+    ensure_tables(conn)
+    runs = conn.execute("""SELECT id, started, archive_date, db_mb, ok, problems FROM import_runs
+                           ORDER BY id DESC LIMIT %s""", (last,)).fetchall()
+    for rid, started, date, size, ok, problems in reversed(runs):
+        print(f"run {rid}, {started:%Y-%m-%d %H:%M} UTC, archive {date}: "
+              f"{'ok' if ok else 'FAILED'}, database {size} MB")
+        for chain, status, src, stores, rows, hist in conn.execute(
+                """SELECT chain, status, source_date, stores, price_rows, history_rows
+                   FROM import_run_chains WHERE run_id = %s ORDER BY chain""", (rid,)):
+            print(f"   {chain}: {status}, prices from {src}, {stores} stores, {rows} store prices, "
+                  f"{hist} history rows")
+        for p in (problems or "").splitlines():
+            print("   PROBLEM:", p)
+
+
+def stats(conn):
+    """Where the space goes, and how many rows each table had written and left dead."""
+    print("table: total = table + toast + indexes | live rows, dead rows | "
+          "inserted, updated (HOT), deleted since stats reset | last autovacuum")
+    for r in conn.execute(
+            """SELECT c.relname, pg_total_relation_size(c.oid), pg_relation_size(c.oid),
+                      coalesce(pg_total_relation_size(c.reltoastrelid), 0), pg_indexes_size(c.oid),
+                      s.n_live_tup, s.n_dead_tup, s.n_tup_ins, s.n_tup_upd, s.n_tup_hot_upd,
+                      s.n_tup_del, s.last_autovacuum
+               FROM pg_class c JOIN pg_stat_user_tables s ON s.relid = c.oid
+               WHERE c.relkind = 'r' AND s.schemaname = 'public'
+               ORDER BY 2 DESC"""):
+        name, tot, heap, toast, idx, live, dead, ins, upd, hot, dele, av = r
+        mb = lambda b: f"{b / 1e6:.1f}"
+        av_txt = f"{av:%Y-%m-%d %H:%M}" if av else "never"
+        print(f"  {name}: {mb(tot)} MB = {mb(heap)} + {mb(toast)} + {mb(idx)} | "
+              f"{live:,} live, {dead:,} dead | {ins:,} ins, {upd:,} upd ({hot:,} HOT), {dele:,} del | "
+              f"{av_txt}")
+    row = conn.execute("""SELECT count(*), sum(cardinality(item_ids)), sum(pg_column_size(item_ids))
+                          FROM stores WHERE item_ids IS NOT NULL""").fetchone()
+    if row[0]:
+        print(f"  stores.item_ids: {row[0]} stores, {row[1]:,} product ids, "
+              f"{row[2] / 1e6:.1f} MB stored ({row[2] / max(row[1] * 4, 1):.0%} of raw 4 bytes per id)")
+    print(f"database: {db_mb(conn.cursor()):.0f} MB")
+
+
+# Tables the daily import rewrites; VACUUM makes their dead rows reusable and refreshes
+# the planner's numbers. Plain VACUUM does not lock out readers.
+CHURN_TABLES = ["stores", "chain_items", "group_prices", "price_variants",
+                "price_history", "price_range_history", "price_groups"]
+
+
+def maintain(db_url, full_stores, compact=False):
+    import psycopg
+
+    with psycopg.connect(db_url, prepare_threshold=None, autocommit=True) as conn:
+        before = db_mb(conn.cursor())
+        for t in CHURN_TABLES:
+            conn.execute(f"VACUUM (ANALYZE) {t}")
+        if full_stores:
+            # stores is small (one row per store) but its product lists are rewritten daily;
+            # VACUUM FULL gives that space back. It locks the table for a few seconds.
+            conn.execute("VACUUM FULL stores")
+        if compact:
+            # Writes the big tables anew without the holes that daily changes leave. Each table
+            # is locked while that runs (seconds), so this is only started by hand.
+            for t in [t for t in CHURN_TABLES if t != "stores"] + ["products", "store_exception_history"]:
+                conn.execute(f"VACUUM (FULL, ANALYZE) {t}")
+        after = db_mb(conn.cursor())
+        print(f"maintenance done: database {before:.0f} MB -> {after:.0f} MB")
+        stats(conn)
+        out = os.environ.get("GITHUB_STEP_SUMMARY")
+        if out:
+            with open(out, "a", encoding="utf-8") as f:
+                f.write(f"## Weekly maintenance\n\nDatabase {before:.0f} MB before, "
+                        f"{after:.0f} MB after.\n")
+        if after > SIZE_LIMIT_MB:
+            sys.exit(f"Database is {after:.0f} MB, above the {SIZE_LIMIT_MB} MB alarm "
+                     f"(Neon free plan stops at 1 GB)")
+
+
+def main():
+    import psycopg
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("command", choices=["runs", "stats", "maintain"])
+    ap.add_argument("--last", type=int, default=10)
+    ap.add_argument("--full-stores", action="store_true")
+    ap.add_argument("--compact", action="store_true", help="also rewrite the big tables to give unused space back")
+    a = ap.parse_args()
+    db = os.environ.get("DATABASE_URL") or sys.exit("Set DATABASE_URL")
+    if a.command == "maintain":
+        return maintain(db, a.full_stores, a.compact)
+    with psycopg.connect(db, prepare_threshold=None) as conn:
+        if a.command == "runs":
+            show_runs(conn, a.last)
+        else:
+            stats(conn)
+
+
+if __name__ == "__main__":
+    main()

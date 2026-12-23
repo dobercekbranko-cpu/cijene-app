@@ -1,0 +1,164 @@
+name: Test products
+
+# Product matching and photos on a throw-away PostgreSQL database on GitHub's computers
+# (the live database is not touched): loads a real archive day,
+# matches products across chains, checks the rules, loads the next day and matches only
+# what changed, looks up a limited number of photos, and prints sizes.
+
+# Started by hand only (Actions > this test > Run workflow): it takes 10 minutes or more, and
+# downloads whole price archives each time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      day1:
+        description: "First archive date (must contain the chains)"
+        default: "2026-11-29"
+      day2:
+        description: "Second archive date"
+        default: "2026-11-30"
+      photos:
+        description: "Products to look up on Open Food Facts"
+        default: "200"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+      CHAINS: konzum,kaufland,spar,lidl
+      D1: ${{ inputs.day1 || '2026-11-29' }}
+      D2: ${{ inputs.day2 || '2026-11-30' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Download two days
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o "$D1.zip" "https://api.cijene.dev/v0/archive/$D1.zip"
+          curl -fsSL --retry 3 -o "$D2.zip" "https://api.cijene.dev/v0/archive/$D2.zip"
+          ls -l *.zip
+
+      - name: Create tables (twice, to prove it is safe to repeat) and load day 1
+        run: |
+          python import_cijene.py init && python import_cijene.py init
+          python import_cijene.py load "$D1.zip" --chains "$CHAINS"
+          psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS before_products"
+
+      - name: Match products (first full run)
+        run: /usr/bin/time -f "time %e s, memory %M KB" python match_products.py run
+
+      - name: Check matching rules
+        run: python match_products.py check
+
+      - name: Run again (nothing new, must be quick and change nothing)
+        run: |
+          python match_products.py run | tee again.txt
+          grep -q " 0 new or changed" again.txt
+          /usr/bin/time -f "time %e s, memory %M KB" python match_products.py run > /dev/null
+
+      - name: Load day 2 and match only new or changed items
+        run: |
+          python import_cijene.py load "$D2.zip" --chains "$CHAINS"
+          /usr/bin/time -f "time %e s, memory %M KB" python match_products.py run
+          python match_products.py check
+
+      - name: Samples for checking by hand
+        run: |
+          echo "== 120 random items matched by NAME, with the items they joined"
+          psql "$DATABASE_URL" -c "
+            SELECT a.id, a.chain_code, a.name, a.brand,
+                   string_agg(b.chain_code || ': ' || b.name || ' [' || coalesce(b.match_method, '') || ']', '  |  ') AS joined
+            FROM chain_items a JOIN chain_items b ON b.product_id = a.product_id AND b.id <> a.id
+            WHERE a.match_method = 'name'
+            GROUP BY a.id ORDER BY md5(a.id::text) LIMIT 120"
+          echo "== similar-product groups: counts, rule check, 60 random groups, everyday kinds"
+          python match_products.py groups-report | tee groups.txt
+          grep -q "mixing variants with their group: 0; pack size outside 15% of the group: 0" groups.txt
+          echo "== products taken out of a similar group by the price check (unit mix-ups), sent to review"
+          psql "$DATABASE_URL" -c "
+            SELECT count(*) AS price_check_proposals FROM product_match_review WHERE reason LIKE 'price per unit%'"
+          psql "$DATABASE_URL" -c "
+            SELECT a.chain_code || ': ' || a.name AS item, r.reason, b.name AS group_seed
+            FROM product_match_review r JOIN chain_items a ON a.id = r.item_id JOIN chain_items b ON b.id = r.candidate_item_id
+            WHERE r.reason LIKE 'price per unit%' ORDER BY md5(r.id::text) LIMIT 30"
+          echo "== review proposals, best scores"
+          python match_products.py review --limit 40
+          echo "== review proposals, random"
+          psql "$DATABASE_URL" -c "
+            SELECT r.kind, r.score, r.reason, a.chain_code || ': ' || a.name AS item, b.chain_code || ': ' || b.name AS candidate
+            FROM product_match_review r JOIN chain_items a ON a.id = r.item_id JOIN chain_items b ON b.id = r.candidate_item_id
+            ORDER BY md5(r.id::text) LIMIT 60"
+
+      - name: Similar groups keep their ids when rebuilt (users' lists store g:<id>)
+        run: |
+          set -e
+          psql "$DATABASE_URL" -Atc "CREATE TABLE g_before AS SELECT id, similar_group_id FROM products WHERE similar_group_id IS NOT NULL"
+          python match_products.py run --regroup
+          psql "$DATABASE_URL" -c "SELECT count(*) AS grouped_before, count(*) FILTER (WHERE p.similar_group_id = b.similar_group_id) AS same_group_id FROM g_before b JOIN products p USING (id)"
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM g_before b JOIN products p USING (id) WHERE p.similar_group_id IS DISTINCT FROM b.similar_group_id")" = 0
+          psql "$DATABASE_URL" -Atc "DROP TABLE g_before"
+
+      - name: Review commands (accepted kept after a full re-match, rejected never proposed again)
+        run: |
+          set -e
+          A=$(psql "$DATABASE_URL" -Atc "SELECT min(id) FROM product_match_review WHERE status='open' AND kind='same'")
+          R=$(psql "$DATABASE_URL" -Atc "SELECT max(id) FROM product_match_review WHERE status='open' AND kind='similar'")
+          python match_products.py review --accept "$A" --reject "$R"
+          python match_products.py run --rematch-all > /dev/null
+          python match_products.py run --regroup
+          psql "$DATABASE_URL" -Atc "SELECT status, count(*) FROM product_match_review WHERE id IN ($A, $R) GROUP BY 1"
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM product_match_review r JOIN chain_items a ON a.id = r.item_id
+                  JOIN chain_items b ON b.id = r.candidate_item_id WHERE r.id = $A AND a.product_id = b.product_id")" = 1
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM product_match_review r JOIN product_match_review s
+                  ON s.kind = r.kind AND s.id <> r.id AND ((s.item_id, s.candidate_item_id) = (r.item_id, r.candidate_item_id)
+                  OR (s.item_id, s.candidate_item_id) = (r.candidate_item_id, r.item_id)) WHERE r.id = $R")" = 0
+          python match_products.py check
+
+      - name: Photos from Open Food Facts (limited run)
+        run: python product_photos.py fill --limit "${{ inputs.photos || '200' }}"
+
+      - name: Remove a photo on request, then restore it
+        run: |
+          set -e
+          P=$(psql "$DATABASE_URL" -Atc "SELECT product_id FROM product_image LIMIT 1")
+          python product_photos.py remove --product "$P" --reason "test"
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM product_image WHERE product_id = $P")" = 0
+          python product_photos.py fill --limit 50 > /dev/null
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM product_image WHERE product_id = $P")" = 0
+          python product_photos.py restore --product "$P"
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM product_image WHERE product_id = $P")" = 1
+          psql "$DATABASE_URL" -c "SELECT product_id, image_url, source_page, licence FROM product_image LIMIT 5"
+
+      - name: Sizes
+        run: |
+          python match_products.py stats
+          python product_photos.py stats
+          psql "$DATABASE_URL" -c "VACUUM ANALYZE"
+          psql "$DATABASE_URL" -c "
+            SELECT relname, pg_size_pretty(pg_total_relation_size(c.oid)) FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind = 'r'
+            ORDER BY pg_total_relation_size(c.oid) DESC"
+          psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS database"

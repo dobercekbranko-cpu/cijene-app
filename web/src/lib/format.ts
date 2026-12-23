@@ -1,0 +1,69 @@
+const eur = new Intl.NumberFormat('hr-HR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const num = new Intl.NumberFormat('hr-HR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const km = new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 1 })
+
+/** "1,29 €" */
+export function formatEur(n: number): string {
+  return eur.format(n)
+}
+
+/** "1,29" (no currency sign, for the big tag where € is drawn separately) */
+export function formatAmount(n: number): string {
+  return num.format(n)
+}
+
+export function formatKm(n: number): string {
+  if (n < 1) return `${Math.round(n * 1000)} m`
+  return `${km.format(n)} km`
+}
+
+/** A store placed only at its town's centre has no real distance: say so instead of "20 m". */
+export function formatDistance(n: number, precision?: string | null, start = true): string {
+  if (precision === 'town') return start ? 'Udaljenost nepoznata' : 'udaljenost nepoznata'
+  return formatKm(n)
+}
+
+/** "2,7 km od vas", or "Udaljenost nepoznata" for a store known only by its town. */
+export function distanceFromYou(n: number, precision?: string | null): string {
+  return precision === 'town' ? 'Udaljenost nepoznata' : `${formatKm(n)} od vas`
+}
+
+const MONTHS = ['siječnja', 'veljače', 'ožujka', 'travnja', 'svibnja', 'lipnja', 'srpnja', 'kolovoza', 'rujna', 'listopada', 'studenoga', 'prosinca']
+
+/** "25. studenoga 2026." from "2026-11-25" (written out, so screen readers say it well). */
+export function formatDateLong(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  if (!y || !m || !d) return iso
+  return `${d}. ${MONTHS[m - 1]} ${y}.`
+}
+
+/** "25. 11." for chart axes. */
+export function formatDateShort(iso: string): string {
+  const [, m, d] = iso.split('-').map(Number)
+  return `${d}. ${m}.`
+}
+
+/** "1 l", "500 g", "10 kom" */
+export function formatSize(quantity: string | null, unit: string | null): string | null {
+  if (!quantity && !unit) return null
+  const q = quantity ? quantity.replace('.', ',') : ''
+  return [q, unit].filter(Boolean).join(' ')
+}
+
+/** Croatian plural for counts: 1 artikl, 2 artikla, 5 artikala. */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return one
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few
+  return many
+}
+
+/** "po kg", "po l", "po komadu" for a unit price. Uses the API's unit_price_per; guesses from the pack unit for v1 APIs. */
+export function unitPerLabel(per: 'kg' | 'l' | 'kom' | null | undefined, packUnit?: string | null): string {
+  const p = per ?? (packUnit === 'g' || packUnit === 'kg' ? 'kg' : packUnit === 'ml' || packUnit === 'l' ? 'l' : packUnit === 'kom' ? 'kom' : null)
+  if (p === 'kg') return 'po kg'
+  if (p === 'l') return 'po litri'
+  if (p === 'kom') return 'po komadu'
+  return 'po jedinici'
+}

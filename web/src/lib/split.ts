@@ -1,0 +1,90 @@
+import type { Store, StoreBasket } from '../api/types'
+import { distanceKm } from './geo'
+import { money } from './basket'
+
+/** Straight-line km to minutes: 2.8 min per km, which also covers streets not being straight. */
+export const MINUTES_PER_KM = 2.8
+/** Parking, walking in and queueing once more. */
+export const SECOND_STORE_MINUTES = 10
+/** Below this a second store is not worth mentioning. */
+export const MIN_SAVING = 0.5
+
+/** What an hour of the person's time is worth to them, in euros; 0 = do not count time. */
+export const TIME_VALUES = [0, 5, 8, 12] as const
+
+export interface SplitPart {
+  store: Store
+  /** Keys of the products to buy here. */
+  keys: string[]
+  total: number
+}
+
+export interface SplitPlan {
+  parts: [SplitPart, SplitPart]
+  total: number
+  /** Against the cheapest store that has everything; null when no store does. */
+  saving: number | null
+  extraKm: number
+  extraMinutes: number
+  /** The extra time in euros, at the person's own rate. */
+  timeCost: number
+}
+
+interface Point {
+  lat: number
+  lon: number
+}
+const km = (a: Point, b: Point) => distanceKm(a.lat, a.lon, b.lat, b.lon)
+
+/**
+ * The best way to split the basket between two nearby stores, or null when one store is as good.
+ * Every product is bought in the cheaper of the two. Trip: you -> A -> B -> you, compared with the
+ * trip to the cheapest store that has everything. Stores known only by their town are left out:
+ * their distance is not real.
+ */
+export function bestSplit(baskets: StoreBasket[], you: Point, eurPerHour = 0): SplitPlan | null {
+  const stores = baskets.filter((b) => b.store.location_precision !== 'town' && b.lines.length > 0)
+  const single = baskets.find((b) => b.complete) ?? null
+  const keys = baskets.length ? [...baskets[0].lines.map((l) => l.key), ...baskets[0].missing.map((m) => m.key)] : []
+  if (keys.length < 2) return null
+  const prices = stores.map((b) => new Map(b.lines.map((l) => [l.key, l.line_total])))
+  const singleKm = single && single.store.location_precision !== 'town' ? 2 * km(you, single.store) : null
+
+  let best: SplitPlan | null = null
+  let bestCost = Infinity
+  for (let i = 0; i < stores.length; i++) {
+    for (let j = i + 1; j < stores.length; j++) {
+      const a: SplitPart = { store: stores[i].store, keys: [], total: 0 }
+      const b: SplitPart = { store: stores[j].store, keys: [], total: 0 }
+      let covered = true
+      for (const key of keys) {
+        const pa = prices[i].get(key)
+        const pb = prices[j].get(key)
+        if (pa === undefined && pb === undefined) {
+          covered = false
+          break
+        }
+        const inA = pb === undefined || (pa !== undefined && pa <= pb)
+        const part = inA ? a : b
+        part.keys.push(key)
+        part.total = money(part.total + (inA ? pa! : pb!))
+      }
+      if (!covered || !a.keys.length || !b.keys.length) continue
+      const trip = km(you, a.store) + km(a.store, b.store) + km(b.store, you)
+      // Without a single store to compare with, "extra" means beyond going to the nearer one.
+      const base = singleKm ?? 2 * Math.min(km(you, a.store), km(you, b.store))
+      const extraKm = Math.max(0, trip - base)
+      const extraMinutes = Math.round(extraKm * MINUTES_PER_KM + SECOND_STORE_MINUTES)
+      const timeCost = money((extraMinutes / 60) * eurPerHour)
+      const total = money(a.total + b.total)
+      const saving = single ? money(single.total - total) : null
+      if (saving !== null && (saving < MIN_SAVING || saving - timeCost < MIN_SAVING)) continue
+      const cost = total + timeCost
+      if (cost < bestCost - 0.005 || (Math.abs(cost - bestCost) <= 0.005 && best && extraKm < best.extraKm)) {
+        bestCost = cost
+        best = { parts: a.keys.length >= b.keys.length ? [a, b] : [b, a], total, saving, extraKm, extraMinutes, timeCost }
+      }
+    }
+  }
+  return best
+}

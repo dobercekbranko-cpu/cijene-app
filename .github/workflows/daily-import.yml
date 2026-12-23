@@ -1,0 +1,123 @@
+name: Daily import
+
+on:
+  schedule:
+    - cron: "30 10 * * *"        # every day at 10:30 UTC (11:30 or 12:30 in Croatia)
+  workflow_dispatch:
+    inputs:
+      archive_url:
+        description: "Optional: a full ZIP link to load instead of the missing days"
+        required: false
+      maintenance:
+        description: "Also run the weekly clean-up now, and give unused space back"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:            # never two imports into the database at once
+  group: daily-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240   # a normal day takes about 25; see the catching up below
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Real link pattern, checked 2026-11-24 (list of archives: https://api.cijene.dev/v0/list)
+      ARCHIVE_URL_TEMPLATE: ${{ vars.ARCHIVE_URL_TEMPLATE || 'https://api.cijene.dev/v0/archive/{date}.zip' }}
+      CITIES: ${{ vars.CITIES }}                     # empty = all of Croatia
+      CHAINS: ${{ vars.CHAINS || 'konzum,kaufland,spar,lidl' }}
+      GEOCODER_USER_AGENT: ${{ vars.GEOCODER_USER_AGENT || 'cijene-demo' }}
+    steps:
+      - name: Hide the database address in the log
+        # The repository's logs can be public. GitHub hides the whole secret by itself; this also
+        # hides its parts, which an error message may name one by one.
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          [ -n "$DATABASE_URL" ] || { echo "::error::The DATABASE_URL secret is missing (Settings, Secrets and variables, Actions)"; exit 1; }
+          python3 - <<'EOF'
+          import os
+          from urllib.parse import unquote, urlsplit
+          u = urlsplit(os.environ.get("DATABASE_URL", ""))
+          host = u.hostname or ""
+          for part in {host, host.split(".")[0], host.split(".")[0].removesuffix("-pooler"), u.password or "", unquote(u.password or "")}:
+              if len(part) > 5:
+                  print(f"::add-mask::{part}")
+          EOF
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Create tables
+        run: python import_cijene.py init
+
+      - name: Load prices and check their health
+        # Loads every day that is not in the database yet, oldest first, up to yesterday
+        # (Cijene.dev keeps updating today's archive into the evening). Normally that is one
+        # day. After a stop it catches up by itself: about 2 to 3 minutes per missed day, no
+        # new day is started after 100 minutes, and the next run goes on from there. Order
+        # matters: once a newer day is loaded, an older one cannot be added any more.
+        # Some days miss a chain (no Konzum on 2026-11-21 and -22); that chain then comes from
+        # the newest of the 3 earlier archives that has it.
+        # Fails (and GitHub sends an e-mail) when a chain loses over 20 % of its stores or
+        # prices, disappears from the recent archives, or the database passes 800 MB.
+        # Chains that loaded fine stay loaded. The run's numbers go to the job summary and
+        # to the import_runs / import_run_chains tables.
+        if: ${{ !inputs.archive_url }}
+        run: |
+          python -u import_cijene.py catch-up --cities "$CITIES" --chains "$CHAINS" --fallback-days 3 \
+            --url-template "$ARCHIVE_URL_TEMPLATE" --max-minutes 100
+
+      - name: Load one archive given by hand
+        if: ${{ inputs.archive_url }}
+        env:
+          INPUT_URL: ${{ inputs.archive_url }}
+        run: |
+          set -e
+          curl -fL --retry 3 -o archive.zip "$INPUT_URL"
+          d=$(echo "$INPUT_URL" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1 || true)
+          python import_cijene.py load archive.zip --date "${d:-$(date -u +%F)}" --cities "$CITIES" --chains "$CHAINS" --fallback-days 3
+
+      - name: Add map coordinates to new stores
+        # About 3 lookups per store at 1 per second (40 minutes at most). Only stores without a
+        # place are looked up, so this takes time only in the days after a chain is added.
+        # Runs even when the health check above failed, so new stores still get their place.
+        if: ${{ !cancelled() }}
+        run: python geocode_stores.py 800
+
+      - name: Match products, rebuild similar groups and look up photos
+        # Only new or changed products are matched (about 30 s); photos come from Open Food
+        # Facts at most 1 request per second, up to 1,000 a day, stopping after 20 minutes
+        # (their answers are often slow; the rest waits for the next day). -u shows progress live.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        run: |
+          python -u match_products.py run
+          python -u product_photos.py fill --limit 1000 --max-minutes 20
+
+      - name: Weekly clean-up (Sundays)
+        # VACUUM makes the space of rows rewritten during the week reusable; VACUUM FULL on
+        # the small stores table gives back the space of its daily rewritten product lists.
+        # A minute or two of database time, while the database is awake anyway.
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.maintenance) }}
+        run: |
+          if [ "$MAINTENANCE" = true ]; then
+            python health_report.py maintain --full-stores --compact
+          elif [ "$(date -u +%u)" = 7 ]; then
+            python health_report.py maintain --full-stores
+          else
+            echo "Not Sunday: skipped."
+          fi
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}

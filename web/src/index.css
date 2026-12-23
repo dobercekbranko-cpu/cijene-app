@@ -1,0 +1,175 @@
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/instrument-sans';
+@import 'tailwindcss';
+
+/*
+  Cijene design tokens.
+  Idea: the shop shelf. Quiet cool paper and Adriatic ink everywhere, and one
+  loud thing: the yellow shelf tag that marks the cheapest price.
+*/
+@theme {
+  --color-paper: #f5f7f6;
+  --color-card: #ffffff;
+  --color-ink: #102a43;
+  --color-ink-soft: #4a5d70;
+  --color-line: #d3dce3;
+  --color-sea: #0a6c80;
+  --color-sea-dark: #07505f;
+  --color-sea-wash: #e3f1f3;
+  --color-tag: #ffd23f;
+  --color-tag-deep: #f2b705;
+  --color-miss: #b42318;
+  --color-miss-wash: #fdecea;
+  --color-ok: #1e7a4c;
+
+  --font-display: 'Bricolage Grotesque Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
+
+  --radius-tag: 0.35rem;
+}
+
+:root {
+  color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  font-size: 106.25%; /* 17px base: easier to read and to tap */
+  background: var(--color-paper);
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* Visible keyboard focus everywhere. */
+:focus-visible {
+  outline: 3px solid var(--color-sea);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Headings that receive focus after navigation should not show a box. */
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+/* The shelf tag: a price label with a punched hole, like the ones on shop shelves. */
+.shelf-tag {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.15em;
+  background: var(--color-tag);
+  color: var(--color-ink);
+  border-radius: var(--radius-tag);
+  padding: 0.18em 0.45em 0.12em 0.95em;
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 -0.12em 0 var(--color-tag-deep);
+}
+.shelf-tag::before {
+  content: '';
+  position: absolute;
+  left: 0.32em;
+  top: 50%;
+  width: 0.28em;
+  height: 0.28em;
+  margin-top: -0.14em;
+  border-radius: 50%;
+  background: var(--color-paper);
+  box-shadow: inset 0 0 0 0.04em rgb(16 42 67 / 0.35);
+}
+.shelf-tag .cur {
+  font-size: 0.55em;
+  font-weight: 650;
+}
+
+/* Approximate store location marker on the map. */
+.store-pin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  border: 3px solid #fff;
+  box-shadow: 0 1px 3px rgb(16 42 67 / 0.45);
+  cursor: pointer;
+  padding: 0;
+}
+.store-pin.approx {
+  border-style: dashed;
+  opacity: 0.8;
+}
+.store-pin.active {
+  outline: 3px solid var(--color-tag);
+  outline-offset: 1px;
+}
+.me-pin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-sea);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px rgb(10 108 128 / 0.25);
+}
+
+.maplibregl-ctrl-attrib {
+  font-size: 12px;
+}
+
+dialog::backdrop {
+  background: rgb(16 42 67 / 0.45);
+}
+
+input[type='range'] {
+  accent-color: var(--color-sea);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* The one orchestrated moment: the winning tag drops onto the shelf. */
+@keyframes tag-drop {
+  0% {
+    transform: translateY(-8px) rotate(-4deg);
+    opacity: 0;
+  }
+  70% {
+    transform: translateY(1px) rotate(1deg);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+.tag-drop {
+  animation: tag-drop 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: 10% 50%;
+}

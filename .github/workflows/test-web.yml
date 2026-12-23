@@ -1,0 +1,40 @@
+name: Test web app
+
+# Builds and tests the web app (web/) whenever it changes.
+on:
+  push:
+    paths:
+      - 'web/**'
+      - '.github/workflows/test-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: Type check and build (sample data)
+        run: npm run build
+      - name: Keep the built app for download
+        # A full Actions storage quota must not fail the tests themselves.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 7

@@ -1,0 +1,117 @@
+name: Publish app
+
+# Builds the web app (web/) and publishes it together with the API (api/) as ONE Cloudflare
+# Worker: the website and /api/v1 share one address, so no cross-site (CORS) setup is needed.
+# Started by hand only (Actions -> Publish app -> Run workflow), never automatically.
+#
+# Needs two secrets, in GitHub Settings -> Secrets and variables -> Actions:
+#   DATABASE_URL           the same as for the daily import; only used to check that the import has
+#                          prepared the database for this version
+#   CLOUDFLARE_API_TOKEN   an API token made from Cloudflare's "Edit Cloudflare Workers" template
+# Optional: secret CLOUDFLARE_ACCOUNT_ID (when the token can use more than one account), variable
+# HYPERDRIVE_ID (another database connection than the one below; the id is not a secret).
+# The published app never gets DATABASE_URL: its own read-only password lives in Cloudflare Hyperdrive.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HYPERDRIVE_ID: ${{ vars.HYPERDRIVE_ID || '9d3c4992c6da443698187c2bf9ca8409' }}   # config "cijene-db"
+    steps:
+      - name: Hide the database address in the log
+        # The repository's logs can be public. GitHub hides the whole secret by itself; this also
+        # hides its parts, which an error message may name one by one.
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          [ -n "$DATABASE_URL" ] || { echo "::error::The DATABASE_URL secret is missing (Settings, Secrets and variables, Actions)"; exit 1; }
+          python3 - <<'EOF'
+          import os
+          from urllib.parse import unquote, urlsplit
+          u = urlsplit(os.environ.get("DATABASE_URL", ""))
+          host = u.hostname or ""
+          for part in {host, host.split(".")[0], host.split(".")[0].removesuffix("-pooler"), u.password or "", unquote(u.password or "")}:
+              if len(part) > 5:
+                  print(f"::add-mask::{part}")
+          EOF
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check the settings and hide the app's address in the log
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::The CLOUDFLARE_API_TOKEN secret is missing (Settings, Secrets and variables, Actions)"; exit 1; }
+          echo "$HYPERDRIVE_ID" | grep -qE '^[0-9a-f]{32}$' || { echo "::error::HYPERDRIVE_ID must be 32 letters and digits"; exit 1; }
+          python3 .github/scripts/cloudflare_account.py
+
+      - name: Check that the database is ready for this version
+        # The API reads columns that the daily import adds. Published first, every search fails.
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          [ -n "$DATABASE_URL" ] || { echo "::error::The DATABASE_URL secret is missing"; exit 1; }
+          ok=$(psql "$DATABASE_URL" -tAc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'stores' AND column_name = 'unavailable_ids') = 1 AND to_regclass('chain_items_brand_gix') IS NOT NULL AND to_regclass('price_variants') IS NOT NULL")
+          if [ "$ok" != t ]; then echo "::error::Run the Daily import first: it prepares the database for this version"; exit 1; fi
+
+      - name: Build the web app for the real API
+        working-directory: web
+        env:
+          VITE_USE_MOCK: "false"
+          VITE_API_BASE_URL: /api/v1
+        run: |
+          npm ci
+          npm test
+          npm run build
+          ls -l dist
+
+      - name: Prepare the Worker settings
+        working-directory: api
+        run: |
+          npm ci
+          sed -i "s/^id = \"0\{32\}\"/id = \"$HYPERDRIVE_ID\"/" wrangler.toml
+          grep -q "id = \"$HYPERDRIVE_ID\"" wrangler.toml
+          # Serve the built web app from the same Worker; only /api/* runs the API code,
+          # every other path is a file of the web app (unknown paths open the app itself).
+          cat >> wrangler.toml <<'EOF'
+
+          [assets]
+          directory = "../web/dist"
+          not_found_handling = "single-page-application"
+          run_worker_first = ["/api/*"]
+          EOF
+
+      - name: Publish to Cloudflare
+        id: deploy
+        # Pinned to an exact commit (v4.1.3) so a changed tag can never run other code with the token.
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CF_ACCOUNT }}
+          workingDirectory: api
+          command: deploy
+
+      - name: Check the live app
+        env:
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          sleep 10
+          curl -fsS "$URL/api/v1/meta" | head -c 600; echo
+          curl -fsS -o /dev/null -w "web app: HTTP %{http_code}\n" "$URL/"
+          curl -fsS "$URL/api/v1/search?q=mlijeko&limit=3" | head -c 400; echo
