@@ -43,16 +43,17 @@ if (items.length) {
     const p = b.prices ?? b.stores;
     return p?.length && `${p.length} shops, cheapest ${JSON.stringify(p[0].price)} EUR`;
   });
-  await ask("price chart", `/products/${key}/history?days=30`, (b) => b.chains?.length && `${b.chains.length} chains`);
-  await ask("basket", "/basket", (b) => b.stores?.length && b.stores.some((s) => s.complete) &&
-    `${b.stores.length} shops, best total ${b.stores[0].total} EUR in ${b.stores[0].store?.chain_name ?? b.stores[0].chain_name}`, {
+  await ask("price chart", `/products/${key}/history?days=30`, (b) => b.series?.length && `${b.series.length} chains`);
+  await ask("basket", "/basket", (b) => b.stores?.length && b.stores[0].total > 0 &&
+    `${b.stores.length} shops, first ${b.stores[0].store.chain_name} ${b.stores[0].total} EUR, ` +
+    `everything in ${b.stores.filter((s) => s.complete).length}`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ items, lat: 45.8131, lon: 15.9775, radius_km: 5 }),
   });
 }
 await ask("special offers", `/offers?${near}`, (b) => {
   const o = b.offers ?? b.results;
-  return o?.length && `${o.length}, first ${o[0].product?.name ?? o[0].name}`;
+  return o?.length && `${o.length}: ${o.map((x) => x.product?.name ?? x.name).join(" | ")}`;
 });
 
 const page = await fetch(process.argv[2] + "/");
