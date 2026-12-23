@@ -12,6 +12,10 @@ on:
         description: "Also run the weekly clean-up now, and give unused space back"
         type: boolean
         default: false
+      quick:
+        description: "Leave the map places and photos to the next run (when chains are added one after another)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +33,7 @@ jobs:
       # Real link pattern, checked 2026-11-24 (list of archives: https://api.cijene.dev/v0/list)
       ARCHIVE_URL_TEMPLATE: ${{ vars.ARCHIVE_URL_TEMPLATE || 'https://api.cijene.dev/v0/archive/{date}.zip' }}
       CITIES: ${{ vars.CITIES }}                     # empty = all of Croatia
-      CHAINS: ${{ vars.CHAINS || 'konzum,kaufland,spar,lidl,tommy,ktc,boso,ribola,eurospin,pivac,zabac,stanic,roto,dukat,metro' }}
+      CHAINS: ${{ vars.CHAINS || 'konzum,kaufland,spar,lidl,tommy,ktc,boso,ribola,eurospin,pivac,zabac,stanic,roto,dukat,metro,gavranovic,ntl,trgovina-krk' }}
       GEOCODER_USER_AGENT: ${{ vars.GEOCODER_USER_AGENT || 'cijene-demo' }}
     steps:
       - name: Hide the database address in the log
@@ -93,7 +97,7 @@ jobs:
         # About 3 lookups per store at 1 per second (40 minutes at most). Only stores without a
         # place are looked up, so this takes time only in the days after a chain is added.
         # Runs even when the health check above failed, so new stores still get their place.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.quick }}
         run: python geocode_stores.py 800
 
       - name: Match products, rebuild similar groups and look up photos
@@ -104,7 +108,9 @@ jobs:
         timeout-minutes: 35
         run: |
           python -u match_products.py run
-          python -u product_photos.py fill --limit 1000 --max-minutes 20
+          [ "$QUICK" = true ] || python -u product_photos.py fill --limit 1000 --max-minutes 20
+        env:
+          QUICK: ${{ inputs.quick }}
 
       - name: Weekly clean-up (Sundays)
         # VACUUM makes the space of rows rewritten during the week reusable; VACUUM FULL on
