@@ -752,7 +752,7 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
              l.best_price_30, 1 - l.special_price / l.regular AS off,
              CASE WHEN coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
                     OR ci.search_name ~ ${NON_FOOD_WORDS} THEN 2
-                  WHEN ci.category IS NOT NULL OR op.sold_by_weight OR op.size_unit IN ('g', 'ml') THEN 0
+                  WHEN ci.category <> '' OR op.sold_by_weight OR op.size_unit IN ('g', 'ml') THEN 0
                   ELSE 1 END AS nonfood
       FROM listed l JOIN chain_items ci ON ci.id = l.item_id JOIN products op ON op.id = ci.product_id
       WHERE ci.product_id IS NOT NULL AND l.regular > 0
