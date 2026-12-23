@@ -64,7 +64,8 @@ function pricedCtes(sql: Sql) {
   chain_cand AS (
     SELECT chain_code, array_agg(DISTINCT item_id ORDER BY item_id) AS ids FROM cand GROUP BY chain_code
   ),
-  found AS (
+  -- MATERIALIZED: worked out once. Otherwise PostgreSQL can repeat it for every store it joins to.
+  found AS MATERIALIZED (
     SELECT n.id AS store_id, n.price_group_id, x.item_id, u.out_of_stock
     FROM near n
     JOIN chain_cand cc ON cc.chain_code = n.chain_code
