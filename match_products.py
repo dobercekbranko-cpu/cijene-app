@@ -248,6 +248,8 @@ class Item:
             weighed = False   # "BRAŠNO GLATKO 25kg" is a sack, even if the chain says per kg
         self.weighed = weighed
         self.size = None if weighed else (nsize or fsize)
+        if self.size and self.size[1] > 200_000:
+            self.size = None      # over 200 kg, litres or pieces: a misread field
         nums = {"p" + str(f(m)) for m in RE_PCT.findall(n)}
         nums |= {"c" + m for m in RE_COUNT_ANY.findall(n)}  # 5/1, 10 kom: pack counts must agree
         n = RE_PCT.sub(" ", n)
@@ -1201,7 +1203,7 @@ def groups_report(n=60):
         rows = cur.fetchall()
         cur.execute("SELECT id, seed_product_id FROM similar_groups")
         seed_of = dict(cur.fetchall())
-        cur.execute("SELECT chain_code, count(*) FROM stores WHERE item_ids IS NOT NULL GROUP BY 1")
+        cur.execute("SELECT chain_code, count(*) FROM stores WHERE listed IS NOT NULL GROUP BY 1")
         n_stores = dict(cur.fetchall())
     items = [Item(*r[:9]) for r in rows]
     gid = {r[8]: r[9] for r in rows}
@@ -1236,7 +1238,9 @@ def groups_report(n=60):
         ids = [i for k in keys for i in item_ids[k]]
         with connect() as conn, conn.cursor() as cur:
             cur.execute("""SELECT chain_code, count(*) FROM stores
-                           WHERE item_ids && %s::int[] GROUP BY 1""", (ids,))
+                           WHERE EXISTS (SELECT 1 FROM chain_items c WHERE c.id = ANY(%s)
+                             AND c.chain_code = stores.chain_code AND on_list(listed, c.pos))
+                           GROUP BY 1""", (ids,))
             got = dict(cur.fetchall())
         return ", ".join(f"{c} {got.get(c, 0)}/{n_stores[c]}" for c in sorted(n_stores))
 

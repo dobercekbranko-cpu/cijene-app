@@ -215,11 +215,12 @@ def stats(conn):
         print(f"  {name}: {mb(tot)} MB = {mb(heap)} + {mb(toast)} + {mb(idx)} | "
               f"{live:,} live, {dead:,} dead | {ins:,} ins, {upd:,} upd ({hot:,} HOT), {dele:,} del | "
               f"{av_txt}")
-    row = conn.execute("""SELECT count(*), sum(cardinality(item_ids)), sum(pg_column_size(item_ids))
-                          FROM stores WHERE item_ids IS NOT NULL""").fetchone()
+    row = conn.execute("""SELECT count(*), sum(bit_count(listed)), sum(pg_column_size(listed)),
+                                 coalesce(sum(pg_column_size(sold_out)), 0)
+                          FROM stores WHERE listed IS NOT NULL""").fetchone()
     if row[0]:
-        print(f"  stores.item_ids: {row[0]} stores, {row[1]:,} product ids, "
-              f"{row[2] / 1e6:.1f} MB stored ({row[2] / max(row[1] * 4, 1):.0%} of raw 4 bytes per id)")
+        print(f"  product lists: {row[0]} stores, {row[1]:,} products listed, "
+              f"{row[2] / 1e6:.1f} MB; out of stock {row[3] / 1e6:.1f} MB")
     print(f"database: {db_mb(conn.cursor()):.0f} MB")
 
 
@@ -229,6 +230,21 @@ CHURN_TABLES = ["stores", "chain_items", "group_prices", "price_variants",
                 "price_history", "price_range_history", "price_groups"]
 
 
+def drop_old_lists(conn):
+    """The product lists were arrays before 23 Dec 2026; schema.sql turned them into bits and
+    compared them. Only when every list has its bits are the arrays removed."""
+    old = conn.execute("""SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                          AND table_name = 'stores' AND column_name = 'item_ids'""").fetchone()
+    if not old:
+        return
+    missing = conn.execute("""SELECT count(*) FROM stores
+                              WHERE cardinality(item_ids) > 0 AND listed IS NULL""").fetchone()[0]
+    if missing:
+        return print(f"older product lists kept: {missing} stores have no new list yet")
+    conn.execute("ALTER TABLE stores DROP COLUMN item_ids, DROP COLUMN IF EXISTS unavailable_ids")
+    print("older product lists removed; every store has its new list")
+
+
 def maintain(db_url, full_stores, compact=False):
     import psycopg
 
@@ -236,6 +252,8 @@ def maintain(db_url, full_stores, compact=False):
         before = db_mb(conn.cursor())
         for t in CHURN_TABLES:
             conn.execute(f"VACUUM (ANALYZE) {t}")
+        if compact:
+            drop_old_lists(conn)
         if full_stores:
             # stores is small (one row per store) but its product lists are rewritten daily;
             # VACUUM FULL gives that space back. It locks the table for a few seconds.

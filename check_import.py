@@ -40,7 +40,7 @@ def main():
             sp, _ = ic.read_store_prices(zf, parts["prices"], pm, keep.__contains__)
 
             counts = dict(conn.execute(
-                """SELECT store_code, coalesce(cardinality(item_ids), 0) FROM stores
+                """SELECT store_code, coalesce(bit_count(listed), 0) FROM stores
                    WHERE chain_code = %s""", (chain,)).fetchall())
             wrong_counts = [s for s in sp if counts.get(s) != len(sp[s])]
 
@@ -69,10 +69,12 @@ def main():
         # Every product a store lists must have a group price, also for stores that were
         # not in this archive (they keep their last prices).
         lost = conn.execute(
-            """SELECT count(*), count(DISTINCT s.id) FROM stores s
-               CROSS JOIN LATERAL unnest(s.item_ids) AS li(item_id)
-               LEFT JOIN group_prices g ON g.group_id = s.price_group_id AND g.item_id = li.item_id
-               WHERE g.item_id IS NULL""").fetchone()
+            """SELECT coalesce(sum(n - found), 0)::int, count(*) FILTER (WHERE n <> found) FROM (
+                 SELECT bit_count(s.listed) AS n,
+                        (SELECT count(*) FROM (SELECT s.listed || ''::bytea AS l OFFSET 0) x
+                         JOIN group_prices g ON g.group_id = s.price_group_id
+                         JOIN chain_items ci ON ci.id = g.item_id WHERE on_list(x.l, ci.pos)) AS found
+                 FROM stores s WHERE s.listed IS NOT NULL) y""").fetchone()
         print(f"all stores: {lost[0]:,} listed products without a price, in {lost[1]} stores")
         problems += lost[0]
 

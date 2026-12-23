@@ -213,7 +213,7 @@ jobs:
         env:
           SIZE_ALARM_MB: "100000"   # measuring, not guarding
         run: |
-          set -e
+          set -eo pipefail; bad=0
           mkdir -p archives
           for d in "$D1" "$D2" "$D3"; do
             curl -fsSL --retry 3 -o "archives/$d.zip" "https://api.cijene.dev/v0/archive/$d.zip"
@@ -226,6 +226,7 @@ jobs:
             python health_report.py stats
             [ "$d" = "$D3" ] || rm "archives/$d.zip"
           done
-          python check_import.py "archives/$D3.zip" --chains "$CHAINS" --sample 500 || echo "::error::Prices do not match the archive"
+          python check_import.py "archives/$D3.zip" --chains "$CHAINS" --sample 500 || { bad=1; echo "::error::Prices do not match the archive"; }
           time python match_products.py run | tail -n 12
           python health_report.py maintain --full-stores --compact
+          exit $bad

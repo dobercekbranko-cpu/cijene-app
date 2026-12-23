@@ -67,7 +67,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           [ -n "$DATABASE_URL" ] || { echo "::error::The DATABASE_URL secret is missing"; exit 1; }
-          ok=$(psql "$DATABASE_URL" -tAc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'stores' AND column_name = 'unavailable_ids') = 1 AND to_regclass('chain_items_brand_gix') IS NOT NULL AND to_regclass('price_variants') IS NOT NULL")
+          ok=$(psql "$DATABASE_URL" -tAc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'stores' AND column_name = 'listed') = 1 AND to_regclass('chain_items_brand_gix') IS NOT NULL AND to_regclass('price_variants') IS NOT NULL")
           if [ "$ok" != t ]; then echo "::error::Run the Daily import first: it prepares the database for this version"; exit 1; fi
 
       - name: Build the web app for the real API

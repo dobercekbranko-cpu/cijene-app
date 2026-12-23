@@ -87,6 +87,11 @@ class SimilarGroups(unittest.TestCase):
         self.assertTrue(self.together("Banane", "Banane ECUADOR", unit="kg", price=same))
         self.assertFalse(self.together("Banane", "FRAPE Banane", unit="kg", price=dear))
 
+    def test_barcode_read_as_pack_size(self):
+        """A chain once published a barcode in the quantity field."""
+        self.assertIsNone(m.Item(1, "spar", None, "Čaj kamilica", "", "", "g", "1915212000").size)
+        self.assertEqual(m.Item(1, "spar", None, "Brašno 25 kg", "", "", "", "").size[1], 25000)
+
     def test_ordinary_pairs_still_match(self):
         for a, b in (("Mlijeko trajno 2,8% 1 l", "Trajno mlijeko 2,8% 1 l"),
                      ("Jaja razred M 10/1", "Jaja svježa M podni uzgoj 10/1"),

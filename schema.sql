@@ -8,7 +8,8 @@
 --   * group_prices     ONE price per product per group
 --   * price_variants   the store prices that differ from their group: one row per product and
 --                      price, with the list of stores that have it (since 22 Dec 2026)
---   * stores.item_ids  which products each store actually lists (small stores list far fewer)
+--   * stores.listed    which products each store actually lists (small stores list far fewer):
+--                      one bit per product of the chain, at place chain_items.pos
 -- The view store_prices puts these back together into "price of product X in store Y".
 
 CREATE EXTENSION IF NOT EXISTS postgis;
@@ -39,16 +40,18 @@ CREATE TABLE IF NOT EXISTS stores (
   geocode_tried  date,                   -- so failed lookups are not repeated daily
   geocode_level  text,                   -- how exact location is: address / street / town / none (not found)
   price_group_id int REFERENCES price_groups(id),
-  item_ids       int[],                  -- chain_items.id of every product this store lists
+  listed         bytea,                  -- bit chain_items.pos is 1 = the store lists the product
+  sold_out       bytea,                  -- the same for listed products out of stock; NULL = none
   last_seen      date,                   -- last archive the store appeared in
   UNIQUE (chain_code, store_code)
 );
 -- Added 26 Nov 2026 for databases created before the column existed.
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS geocode_level text;
--- Added 10 Dec 2026: chain_items.id of products this store lists but has out of stock
--- (sorted). Kept here instead of one store_exceptions row each: Plodine and Gavranovic
--- list millions of out-of-stock products. NULL = none.
-ALTER TABLE stores ADD COLUMN IF NOT EXISTS unavailable_ids int[];
+-- Since 23 Dec 2026 the lists are bits (listed, sold_out). Before that they were arrays of
+-- product ids, item_ids and unavailable_ids: 4 bytes per product and store, written anew every
+-- day; with all food chains 180 MB, and as much again for each day's changes.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS listed bytea;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS sold_out bytea;
 -- Stores found by the first geocoder (exact address search) count as address-level.
 UPDATE stores SET geocode_level = 'address' WHERE location IS NOT NULL AND geocode_level IS NULL;
 CREATE INDEX IF NOT EXISTS stores_location_gix ON stores USING gist (location);
@@ -64,8 +67,51 @@ CREATE TABLE IF NOT EXISTS chain_items (
   category    text,
   unit        text,
   quantity    text,
+  pos         int,                       -- 0, 1, 2... within the chain; never reused (stores.listed)
   UNIQUE (chain_code, item_code)
 );
+ALTER TABLE chain_items ADD COLUMN IF NOT EXISTS pos int;
+UPDATE chain_items c SET pos = n.pos
+FROM (SELECT id, coalesce(max(pos) OVER (PARTITION BY chain_code), -1)
+                 + row_number() OVER (PARTITION BY chain_code, pos IS NULL ORDER BY id) AS pos, pos IS NULL AS missing
+      FROM chain_items) n
+WHERE c.id = n.id AND n.missing;
+
+-- Is the product at this place on the list? (length() does not unpack the list)
+CREATE OR REPLACE FUNCTION on_list(list bytea, pos int) RETURNS boolean
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT CASE WHEN pos < length(list) * 8 THEN get_bit(list, pos) = 1 ELSE false END $$;
+
+-- Lists of the older kind become bits once; every list is compared before it counts.
+DO $$
+DECLARE wrong bigint;
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'stores' AND column_name = 'item_ids') THEN
+    ALTER TABLE stores ADD COLUMN IF NOT EXISTS unavailable_ids int[];
+    CREATE FUNCTION pg_temp.to_bits(ids int[]) RETURNS bytea LANGUAGE sql STABLE AS
+    $f$ SELECT decode(string_agg(lpad(to_hex(coalesce(b.v, 0)), 2, '0'), '' ORDER BY i.n), 'hex')
+        FROM (SELECT ci.pos / 8 AS n, sum(1 << (ci.pos % 8))::int AS v
+              FROM unnest(ids) AS u(id) JOIN chain_items ci ON ci.id = u.id GROUP BY 1) b
+        RIGHT JOIN generate_series(0, (SELECT max(ci.pos) / 8 FROM unnest(ids) AS u(id)
+                                       JOIN chain_items ci ON ci.id = u.id)) AS i(n) ON i.n = b.n $f$;
+    CREATE TEMP TABLE turned ON COMMIT DROP AS
+      SELECT id FROM stores WHERE item_ids IS NOT NULL AND listed IS NULL;
+    UPDATE stores s SET listed = pg_temp.to_bits(s.item_ids),
+                        sold_out = pg_temp.to_bits(nullif(s.unavailable_ids, '{}'))
+    FROM turned t WHERE t.id = s.id;
+    SELECT count(*) INTO wrong
+    FROM (SELECT s.id, s.item_ids, coalesce(s.unavailable_ids, '{}') AS gone,
+                 s.listed || ''::bytea AS l, s.sold_out || ''::bytea AS o
+          FROM stores s JOIN turned t ON t.id = s.id OFFSET 0) s
+    WHERE bit_count(s.l) <> cardinality(s.item_ids) OR coalesce(bit_count(s.o), 0) <> cardinality(s.gone)
+       OR EXISTS (SELECT 1 FROM unnest(s.item_ids) AS u(id) JOIN chain_items c ON c.id = u.id WHERE NOT on_list(s.l, c.pos))
+       OR EXISTS (SELECT 1 FROM unnest(s.gone) AS u(id) JOIN chain_items c ON c.id = u.id WHERE on_list(s.o, c.pos) IS NOT TRUE);
+    IF wrong > 0 THEN
+      RAISE EXCEPTION 'product lists: % stores differ after turning them into bits, nothing changed', wrong;
+    END IF;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS chain_items_ean_idx ON chain_items (ean);
 CREATE INDEX IF NOT EXISTS chain_items_search_gix ON chain_items USING gin (search_name gin_trgm_ops);
 -- Search by brand ("kras" finds brand "Kraš"): same expression as in api/src/queries.ts.
@@ -89,7 +135,7 @@ CREATE TABLE IF NOT EXISTS group_prices (
 -- Store prices that differ from their group. One row per product and price, with the sorted
 -- list of the stores that have it: a store price then takes 4 bytes instead of a 116-byte row
 -- of its own (Plodine and Studenac have over a million each). When a store is on a row, ALL
--- the row's columns are the store's own values. Out of stock: stores.unavailable_ids.
+-- the row's columns are the store's own values. Out of stock: stores.sold_out.
 CREATE TABLE IF NOT EXISTS price_variants (
   item_id           int NOT NULL REFERENCES chain_items(id),
   store_ids         int[] NOT NULL,
@@ -111,11 +157,6 @@ BEGIN
     IF EXISTS (SELECT 1 FROM price_variants) THEN
       RAISE EXCEPTION 'price_variants already has rows, store_exceptions is left alone';
     END IF;
-    -- Older rows could say "out of stock"; that lives in stores.unavailable_ids now.
-    UPDATE stores s SET unavailable_ids = x.ids
-      FROM (SELECT store_id, array_agg(item_id ORDER BY item_id) AS ids FROM store_exceptions
-            WHERE available IS FALSE GROUP BY 1) x
-      WHERE s.id = x.store_id AND s.unavailable_ids IS NULL;
     INSERT INTO price_variants
       SELECT item_id, array_agg(store_id ORDER BY store_id), price, unit_price, special_price,
              anchor_price, anchor_price_date, best_price_30, sale_type
@@ -199,13 +240,14 @@ SELECT s.id AS store_id,
        CASE WHEN e.store_id IS NULL THEN g.anchor_price_date ELSE e.anchor_price_date END AS anchor_price_date,
        CASE WHEN e.store_id IS NULL THEN g.best_price_30     ELSE e.best_price_30     END AS best_price_30,
        CASE WHEN e.store_id IS NULL THEN g.sale_type         ELSE e.sale_type         END AS sale_type,
-       coalesce(e.available, true) AND NOT coalesce(li.item_id = ANY(s.unavailable_ids), false) AS available,
+       NOT coalesce(on_list(s.sold_out, ci.pos), false) AS available,
        e.store_id IS NOT NULL AS is_exception,
        s.last_seen AS price_date
 FROM stores s
-CROSS JOIN LATERAL unnest(s.item_ids) AS li(item_id)
-JOIN group_prices g ON g.group_id = s.price_group_id AND g.item_id = li.item_id
-LEFT JOIN store_exceptions e ON e.store_id = s.id AND e.item_id = li.item_id;
+JOIN group_prices g ON g.group_id = s.price_group_id
+JOIN chain_items ci ON ci.id = g.item_id
+LEFT JOIN store_exceptions e ON e.store_id = s.id AND e.item_id = g.item_id
+WHERE on_list(s.listed, ci.pos);
 
 -- ================================================================ Products (added 26 Nov 2026)
 -- One shared product list across chains, filled by match_products.py after each import.

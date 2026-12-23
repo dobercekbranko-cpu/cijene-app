@@ -178,5 +178,14 @@ class GroupsOverDays(unittest.TestCase):
         self.assertEqual({(s, i) for (i, _), (_, stores) in found.items() for s in stores}, set(exc))
 
 
+class ProductLists(unittest.TestCase):
+    def test_bits(self):
+        """Bit n is counted the way PostgreSQL's get_bit() does: from the low end of each byte."""
+        self.assertIsNone(ic.to_bits([]))
+        self.assertEqual(ic.to_bits([0]), b"\x01")
+        self.assertEqual(ic.to_bits([9, 0, 7]), b"\x81\x02")
+        self.assertIsNone(ic.fingerprint(None))
+
+
 if __name__ == "__main__":
     unittest.main()

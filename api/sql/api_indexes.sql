@@ -10,7 +10,7 @@ CREATE INDEX IF NOT EXISTS api_stores_price_group_idx     ON stores (price_group
 
 ANALYZE group_prices, price_variants, price_range_history, price_history, store_exception_history, stores, chain_items;
 
--- intarray: fast "which of these products does this store list?" (stores.item_ids & ids),
+-- intarray: fast "which of these stores has its own price?" (price_variants.store_ids & ids),
 -- a sorted-array intersection in C instead of unpacking 10,000-product lists. Trusted
 -- extension, so the database owner can add it (Neon supports it).
 CREATE EXTENSION IF NOT EXISTS intarray;

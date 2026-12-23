@@ -133,7 +133,7 @@ jobs:
         run: |
           psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size"
           psql "$DATABASE_URL" -c "SELECT indexrelid::regclass AS index, pg_size_pretty(pg_relation_size(indexrelid)) AS size FROM pg_index WHERE indexrelid::regclass::text LIKE 'api_%'"
-          psql "$DATABASE_URL" -c "SELECT chain_code, count(*) AS stores, avg(cardinality(item_ids))::int AS avg_items FROM stores GROUP BY 1"
+          psql "$DATABASE_URL" -c "SELECT chain_code, count(*) AS stores, avg(bit_count(listed))::int AS avg_items FROM stores GROUP BY 1"
 
       - name: Plans of queries slower than 100 ms
         if: always()

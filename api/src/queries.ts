@@ -7,10 +7,9 @@
 // Speed rules:
 // * Location searches first pick nearby stores with ST_DWithin (GiST index on stores.location),
 //   then read prices only for those stores.
-// * "Does this store list these products?" is answered per store with one intarray
-//   intersection, stores.item_ids & <candidate ids of that chain> (sorted int arrays, done in C),
-//   instead of unpacking each store's 10,000-product list. Needs the intarray extension
-//   (api/sql/api_indexes.sql).
+// * "Does this store list this product?" is one bit of stores.listed, at the product's place
+//   chain_items.pos. The nearby stores' lists are unpacked once (near_lists), not per product.
+//   Own prices use the intarray extension (api/sql/api_indexes.sql).
 // * Prices are read straight from the tables behind the store_prices view (same rule: group
 //   price unless the store has an exception), only for the products asked for.
 // * Numbers are cast to float8 and dates to text, so the driver returns plain JSON values.
@@ -64,14 +63,16 @@ function pricedCtes(sql: Sql) {
   chain_cand AS (
     SELECT chain_code, array_agg(DISTINCT item_id ORDER BY item_id) AS ids FROM cand GROUP BY chain_code
   ),
+  places AS MATERIALIZED (
+    SELECT ci.id AS item_id, ci.chain_code, ci.pos FROM chain_items ci WHERE ci.id IN (SELECT item_id FROM cand)
+  ),
+  ${nearLists(sql, sql`n.chain_code IN (SELECT chain_code FROM cand)`)},
   -- MATERIALIZED: worked out once. Otherwise PostgreSQL can repeat it for every store it joins to.
   found AS MATERIALIZED (
-    SELECT n.id AS store_id, n.price_group_id, x.item_id, u.out_of_stock
-    FROM near n
-    JOIN chain_cand cc ON cc.chain_code = n.chain_code
-    JOIN stores s ON s.id = n.id
-    CROSS JOIN LATERAL (SELECT coalesce(s.unavailable_ids, '{}'::int[]) & cc.ids AS out_of_stock) u
-    CROSS JOIN LATERAL unnest(s.item_ids & cc.ids) AS x(item_id)
+    SELECT l.id AS store_id, l.price_group_id, p.item_id, coalesce(on_list(l.sold_out, p.pos), false) AS out_of_stock
+    FROM near_lists l
+    JOIN places p ON p.chain_code = l.chain_code
+    WHERE on_list(l.listed, p.pos)
   ),
   -- Nearby stores' own prices (where they differ from the group), taken out of the store lists of
   -- price_variants once, so that a big basket does not search those lists store by store.
@@ -94,10 +95,18 @@ function pricedCtes(sql: Sql) {
            CASE WHEN e.store_id IS NULL THEN g.anchor_price  ELSE e.anchor_price  END::float8 AS anchor_price,
            CASE WHEN e.store_id IS NULL THEN g.best_price_30 ELSE e.best_price_30 END::float8 AS best_price_30,
            CASE WHEN e.store_id IS NULL THEN g.sale_type     ELSE e.sale_type     END AS sale_type,
-           NOT (f.item_id = ANY(f.out_of_stock)) AS available
+           NOT f.out_of_stock AS available
     FROM found f
     JOIN group_prices g ON g.group_id = f.price_group_id AND g.item_id = f.item_id
     LEFT JOIN own e ON e.store_id = f.store_id AND e.item_id = f.item_id
+  )`;
+}
+
+/** CTE near_lists: the product lists of nearby stores, unpacked (|| makes a plain copy). */
+function nearLists(sql: Sql, only: any) {
+  return sql`near_lists AS MATERIALIZED (
+    SELECT n.id, n.chain_code, n.price_group_id, s.listed || ''::bytea AS listed, s.sold_out || ''::bytea AS sold_out
+    FROM near n JOIN stores s ON s.id = n.id WHERE ${only}
   )`;
 }
 
@@ -737,7 +746,7 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
       WHERE g.special_price > 0
     ),
     best AS (
-      SELECT DISTINCT ON (ci.product_id) ci.product_id, l.group_id, l.item_id, l.special_price, l.regular,
+      SELECT DISTINCT ON (ci.product_id) ci.product_id, l.group_id, l.item_id, ci.pos, l.special_price, l.regular,
              l.best_price_30, 1 - l.special_price / l.regular AS off,
              (coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
               OR ci.search_name ~ ${NON_FOOD_WORDS}) AS nonfood
@@ -748,14 +757,15 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
     ),
     top AS (
       SELECT * FROM best ORDER BY nonfood, off DESC, product_id LIMIT ${limit * 2}
-    )
+    ),
+    ${nearLists(sql, sql`n.price_group_id IN (SELECT group_id FROM top)`)}
     SELECT n.*, c.name AS chain_name, t.special_price::float8 AS special_price, t.regular::float8 AS regular,
            t.best_price_30::float8 AS best_price_30, t.off::float8 AS off, ${productSelect(sql)}
     FROM top t
     CROSS JOIN LATERAL (
-      SELECT n.* FROM near n JOIN stores s ON s.id = n.id
-      WHERE n.price_group_id = t.group_id AND s.item_ids && ARRAY[t.item_id]
-        AND NOT (coalesce(s.unavailable_ids, '{}'::int[]) && ARRAY[t.item_id])
+      SELECT n.* FROM near n JOIN near_lists l ON l.id = n.id
+      WHERE n.price_group_id = t.group_id AND on_list(l.listed, t.pos)
+        AND NOT coalesce(on_list(l.sold_out, t.pos), false)
         AND NOT EXISTS (SELECT 1 FROM price_variants v WHERE v.item_id = t.item_id AND v.store_ids && ARRAY[n.id])
       ORDER BY (n.location_precision = 'town'), n.distance_km, n.id LIMIT 1
     ) n

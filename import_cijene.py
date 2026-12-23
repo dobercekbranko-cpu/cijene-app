@@ -342,7 +342,7 @@ def group_prices_and_exceptions(store_prices, assigned, usual=None, absent=None)
         group_prices[g] = gp
         for s in stores:
             for i, t in store_prices[s].items():
-                # Out of stock is kept in stores.unavailable_ids, not here (10 Dec 2026:
+                # Out of stock is kept in stores.sold_out, not here (10 Dec 2026:
                 # 3.8 of Plodine's 6.2 million prices were "out of stock" rows).
                 if compare_key(t) != compare_key(gp[i]):
                     exceptions[(s, i)] = t[:AVAIL] + (None,)
@@ -782,8 +782,15 @@ def load_chain(cur, zf, chain, parts, maps, date, cities):
                   EXCLUDED.unit, EXCLUDED.quantity)""",
         items,
     )
-    item_id = {code: int(i) for code, i in fetch_packed(
-        cur, "SELECT item_code, id FROM chain_items WHERE chain_code = %s", (chain,))}
+    cur.execute("""UPDATE chain_items c SET pos = n.pos
+                   FROM (SELECT id, (SELECT coalesce(max(pos), -1) FROM chain_items WHERE chain_code = %s)
+                                    + row_number() OVER (ORDER BY id) AS pos
+                         FROM chain_items WHERE chain_code = %s AND pos IS NULL) n
+                   WHERE c.id = n.id""", (chain, chain))
+    item_id, pos = {}, {}
+    for code, i, p in fetch_packed(
+            cur, "SELECT item_code, id, pos FROM chain_items WHERE chain_code = %s", (chain,)):
+        item_id[code], pos[code] = int(i), int(p)
 
     # Prices, groups, exceptions (worked out in memory)
     sp, dupes = read_store_prices(zf, parts["prices"], maps["prices"],
@@ -865,17 +872,16 @@ def load_chain(cur, zf, chain, parts, maps, date, cities):
           f"price variants {v_up:,} written, {v_del:,} removed")
 
     # Only a fingerprint of each product list is read back: Neon's free plan has 5 GB a month
-    # for data sent out, and the lists themselves (9 million ids) took about half of a day's.
-    cur.execute("""SELECT id, price_group_id, md5(coalesce(array_to_string(item_ids, ','), '')),
-                          md5(coalesce(array_to_string(unavailable_ids, ','), ''))
+    # for data sent out.
+    cur.execute("""SELECT id, price_group_id, md5(listed), md5(sold_out)
                    FROM stores WHERE id = ANY(%s)""", (loaded_ids,))
     old_store = {r[0]: r[1:] for r in cur.fetchall()}
     updates = []
     for s in sp:
-        new = (gid[assigned[s]], sorted(item_id[i] for i in sp[s]), sorted(item_id[i] for i in unav[s]))
+        new = (gid[assigned[s]], to_bits(pos[i] for i in sp[s]), to_bits(pos[i] for i in unav[s]))
         if old_store.get(store_id[s]) != (new[0], fingerprint(new[1]), fingerprint(new[2])):
             updates.append(new + (store_id[s],))
-    cur.executemany("""UPDATE stores SET price_group_id=%s, item_ids=%s::int[], unavailable_ids=%s::int[]
+    cur.executemany("""UPDATE stores SET price_group_id=%s, listed=%s, sold_out=%s
                        WHERE id=%s""", updates)
     cur.execute("""UPDATE stores SET last_seen = %s WHERE id = ANY(%s)
                    AND last_seen IS DISTINCT FROM %s::date""", (date, loaded_ids, date))
@@ -893,9 +899,20 @@ PRICE_LIST = ["price", "unit_price", "special_price", "anchor_price", "anchor_pr
 PRICE_COLS = ", ".join(PRICE_LIST)
 
 
-def fingerprint(ids):
-    """Same as md5(array_to_string(ids, ',')) in the database."""
-    return hashlib.md5(",".join(map(str, ids)).encode()).hexdigest()
+def to_bits(places):
+    """A list of places (chain_items.pos) as bits, the way get_bit() counts them; None = empty."""
+    places = list(places)
+    if not places:
+        return None
+    bits = bytearray(max(places) // 8 + 1)
+    for p in places:
+        bits[p >> 3] |= 1 << (p & 7)
+    return bytes(bits)
+
+
+def fingerprint(bits):
+    """Same as md5(bits) in the database."""
+    return None if bits is None else hashlib.md5(bits).hexdigest()
 
 
 def fetch_packed(cur, query, params=(), pack=2000):
