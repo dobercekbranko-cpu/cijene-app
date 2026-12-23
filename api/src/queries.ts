@@ -721,7 +721,9 @@ export async function basket(sql: Sql, items: BasketItem[], p: Place, maxStores:
 // ---------------------------------------------------------------- special offers nearby
 
 /**
- * Products on special offer in nearby stores, biggest discount first, food before the rest.
+ * Products on special offer in nearby stores, biggest discount first, food before the rest:
+ * first what is sold by weight or has a weight or volume (nonfood 0), then products without one
+ * (1: toys, decorations, clothes, but also some meals), then what names or categories call non-food (2).
  * The regular price is the one the chain publishes beside the special price. Konzum publishes only
  * the sale price (since 17 Nov 2026), so there it is the last price before the offer, from our
  * own history (at most 90 days back); without one the discount is unknown and the product is left
@@ -748,9 +750,11 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
     best AS (
       SELECT DISTINCT ON (ci.product_id) ci.product_id, l.group_id, l.item_id, ci.pos, l.special_price, l.regular,
              l.best_price_30, 1 - l.special_price / l.regular AS off,
-             (coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
-              OR ci.search_name ~ ${NON_FOOD_WORDS}) AS nonfood
-      FROM listed l JOIN chain_items ci ON ci.id = l.item_id
+             CASE WHEN coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
+                    OR ci.search_name ~ ${NON_FOOD_WORDS} THEN 2
+                  WHEN ci.category IS NOT NULL OR op.sold_by_weight OR op.size_unit IN ('g', 'ml') THEN 0
+                  ELSE 1 END AS nonfood
+      FROM listed l JOIN chain_items ci ON ci.id = l.item_id JOIN products op ON op.id = ci.product_id
       WHERE ci.product_id IS NOT NULL AND l.regular > 0
         AND l.special_price / l.regular BETWEEN 0.2 AND 0.95
       ORDER BY ci.product_id, off DESC, l.group_id
