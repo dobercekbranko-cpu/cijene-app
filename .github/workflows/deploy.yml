@@ -113,6 +113,4 @@ jobs:
           URL: ${{ steps.deploy.outputs.deployment-url }}
         run: |
           sleep 10
-          curl -fsS "$URL/api/v1/meta" | head -c 600; echo
-          curl -fsS -o /dev/null -w "web app: HTTP %{http_code}\n" "$URL/"
-          curl -fsS "$URL/api/v1/search?q=mlijeko&limit=3" | head -c 400; echo
+          node .github/scripts/check_live.mjs "$URL"
