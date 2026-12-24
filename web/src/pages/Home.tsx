@@ -153,9 +153,12 @@ function OfferShelf() {
           ))}
         </ul>
       ) : (
-        <div role="status" className="band">
+        // An empty shelf of the same height, so nothing jumps when the offers arrive.
+        <div role="status" className="band-list">
           <span className="sr-only">Tražim akcije…</span>
-          <div aria-hidden="true" className="h-56" />
+          <div aria-hidden="true" className="h-32" />
+          <div aria-hidden="true" className="rail" />
+          <div aria-hidden="true" className="h-40" />
         </div>
       )}
     </section>

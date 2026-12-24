@@ -1,20 +1,20 @@
 # Cijene web app (`web/`)
 
 The phone-first web app people will use. It can be installed on the home screen (PWA), works on
-weak signal with what it has already loaded, and will later be wrapped for Android with Capacitor.
+weak signal with what it has already loaded, and the same code is the Android app (Capacitor).
 
 ## What it shows
 - **Traži** (search): find a product by name, brand or barcode; Croatian letters optional.
-- **Proizvod** (product): price in every nearby store, cheapest on the yellow shelf tag, special
+- **Proizvod** (product): price in nearby stores, one row per chain and price, the cheapest on the yellow label, special
   vs regular price, an honest note when an "akcija" is not the lowest price of the last 30 days,
   and a price history chart (30, 90 or 365 days) with a spoken summary for screen readers.
 - **Košarica** (basket): totals per nearby store. Only stores that have *everything* are ranked;
   stores missing items are listed separately with what they lack, never compared as equal.
 - **Exact or similar** (contract v1.1): when a product has a similar group, adding it asks
   "Samo ovaj proizvod" or "Bilo koji sličan". With "similar", each store uses its cheapest
-  similar product; the basket shows it per store with a yellow "zamjena" label, its name, pack size
+  similar product; the basket shows it per store with its name, pack size
   and price. A checkbox on each basket item ("Može i sličan proizvod") changes the choice later.
-- **Photos** show only with their credit ("Fotografija: …"). Sample data uses simple drawings.
+- **Photos** show with their credit on the product page ("Fotografija: …"). A product without one gets a drawn pack.
 - **Akcije u blizini** (offers): discounts in nearby stores with the regular price beside them, and a
   warning when the product was cheaper within the last 30 days.
 - **Barcode scanner** on the first screen: reads the code with the camera (`@zxing/browser`, loaded only
@@ -44,6 +44,7 @@ VITE_API_BASE_URL=https://<the API address>/api/v1
 - `npm test`: run the automatic checks.
 - `npm run build`: make the finished files in `web/dist/` (what gets published).
 - `node scripts/make-icons.mjs`: redraw the app icons.
+- `npm run build:android`, then `node scripts/android.mjs`: the Android project in `web/android/`, made anew each time.
 
 GitHub runs the checks and the build on every push (`.github/workflows/test-web.yml`).
 

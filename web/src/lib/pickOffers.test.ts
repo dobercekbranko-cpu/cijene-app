@@ -17,5 +17,7 @@ describe('offers for the first screen', () => {
     ]
     expect(pickOffers(list, 4, 2).map((o) => o.key)).toEqual(['photo', 'k1', 'k2', 'k3'])
     expect(pickOffers(list, 6, 2)).toHaveLength(6)
+    const flavours = ['a', 'b', 'c'].map((k) => offer(k, 'lidl', { brand: 'Eva', regular_price: 4.59, special_price: 1.99 }))
+    expect(pickOffers([...flavours, offer('other', 'lidl')], 2, 3).map((o) => o.key)).toEqual(['a', 'other'])
   })
 })
