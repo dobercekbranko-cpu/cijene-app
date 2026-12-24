@@ -30,11 +30,12 @@ export function Shell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setLocOpen(true)}
             className="-mr-2 ml-auto flex min-h-11 max-w-[72%] items-center gap-1.5 rounded-lg px-2 text-left hover:bg-sea-wash"
-            aria-label={place ? `Lokacija: ${place.label}, krug ${data!.settings.radiusKm} km. Promijeni` : 'Odaberi lokaciju'}
           >
             <PinIcon className="shrink-0 text-sea" />
+            <span className="sr-only">Lokacija: </span>
             <span className="truncate font-bold underline decoration-sea decoration-2 underline-offset-4">{place?.label ?? '…'}</span>
             <span className="num shrink-0 text-ink-soft">do {data?.settings.radiusKm ?? 3} km</span>
+            <span className="sr-only">. Promijeni</span>
           </button>
         </div>
       </header>

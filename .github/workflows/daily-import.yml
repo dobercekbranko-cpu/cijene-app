@@ -33,7 +33,7 @@ jobs:
       # Real link pattern, checked 2026-11-24 (list of archives: https://api.cijene.dev/v0/list)
       ARCHIVE_URL_TEMPLATE: ${{ vars.ARCHIVE_URL_TEMPLATE || 'https://api.cijene.dev/v0/archive/{date}.zip' }}
       CITIES: ${{ vars.CITIES }}                     # empty = all of Croatia
-      CHAINS: ${{ vars.CHAINS || 'konzum,kaufland,spar,lidl,tommy,ktc,boso,ribola,eurospin,pivac,zabac,stanic,roto,dukat,metro,gavranovic,ntl,trgovina-krk,plodine,studenac' }}
+      CHAINS: ${{ vars.CHAINS || 'konzum,kaufland,spar,lidl,tommy,ktc,boso,ribola,eurospin,pivac,zabac,stanic,roto,dukat,metro,gavranovic,ntl,trgovina-krk,plodine,studenac,branka,bure,jadranka_trgovina,lorenco,stridon,vrutak' }}
       GEOCODER_USER_AGENT: ${{ vars.GEOCODER_USER_AGENT || 'cijene-demo' }}
     steps:
       - name: Hide the database address in the log

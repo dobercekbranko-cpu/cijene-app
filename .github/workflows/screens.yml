@@ -4,6 +4,11 @@ name: Look at the screens
 # people who use a screen reader or see less well, and keeps a picture of each screen.
 on:
   workflow_dispatch:
+    inputs:
+      pictures_in_log:
+        description: "Also write the pictures into the log, as text"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +36,8 @@ jobs:
           npm install --no-audit --no-fund playwright@1 @axe-core/playwright@4
           npx playwright install --with-deps chromium
       - name: Open every screen
+        env:
+          PICTURES_IN_LOG: ${{ inputs.pictures_in_log && '1' || '' }}
         run: |
           npx vite preview --port 4173 --strictPort &
           sleep 3

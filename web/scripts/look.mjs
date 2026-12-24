@@ -19,9 +19,15 @@ async function run(width, prefix) {
   const look = async (name, full = true) => {
     await page.waitForTimeout(500)
     await page.screenshot({ path: `${out}/${prefix}-${name}.png`, fullPage: full })
+    if (process.env.PICTURES_IN_LOG) {
+      const small = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css', fullPage: full })
+      console.log(`picture ${prefix}-${name} ` + small.toString('base64'))
+    }
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     if (wide > 1) {
       problems++
+      const who = await page.evaluate(() => [...document.querySelectorAll('main *, header *, nav *')].filter((e) => e.getBoundingClientRect().right > screen.width + 1 && !e.closest('.shelf, .overflow-x-auto')).slice(0, 5).map((e) => e.outerHTML.slice(0, 140)))
+      console.log(who.join('\n'))
       console.log(`::error::${prefix}-${name}: ${wide} px wider than the screen`)
     }
     const small = await page.evaluate(() =>

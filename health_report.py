@@ -245,6 +245,54 @@ def drop_old_lists(conn):
     print("older product lists removed; every store has its new list")
 
 
+HISTORY_COLUMNS = "item_id, valid_from, price, special_price, available"
+
+
+def pack_old_history(conn):
+    """Store prices from before 22 Dec 2026 (store_exception_history, no longer written to) kept
+    one row per store. The same facts with one row per price and the list of its stores take a
+    fraction of the space. Nothing is lost: the old rows are compared with the new ones in both
+    directions, and only when they are identical does a view of the same name take their place."""
+    import psycopg
+    from psycopg import sql
+
+    kind = conn.execute("SELECT relkind::text FROM pg_class WHERE oid = to_regclass('store_exception_history')").fetchone()
+    if not kind or kind[0] != "r":
+        return
+    with conn.transaction():
+        conn.execute("LOCK TABLE store_exception_history IN SHARE MODE")
+        old = conn.execute("SELECT count(*) FROM store_exception_history").fetchone()[0]
+        if not old:
+            return
+        conn.execute(f"""CREATE TABLE exception_history_packed AS
+            SELECT {HISTORY_COLUMNS}, array_agg(store_id ORDER BY store_id) AS store_ids
+            FROM store_exception_history GROUP BY {HISTORY_COLUMNS} ORDER BY item_id, valid_from""")
+        conn.execute("CREATE INDEX exception_history_packed_ix ON exception_history_packed (item_id)")
+        conn.execute(f"""CREATE VIEW history_again AS
+            SELECT u.store_id, {HISTORY_COLUMNS}
+            FROM exception_history_packed h CROSS JOIN LATERAL unnest(h.store_ids) AS u(store_id)""")
+        new = conn.execute("SELECT count(*) FROM history_again").fetchone()[0]
+        differ = conn.execute(f"""SELECT count(*) FROM (
+            (SELECT store_id, {HISTORY_COLUMNS} FROM store_exception_history EXCEPT ALL
+             SELECT store_id, {HISTORY_COLUMNS} FROM history_again) UNION ALL
+            (SELECT store_id, {HISTORY_COLUMNS} FROM history_again EXCEPT ALL
+             SELECT store_id, {HISTORY_COLUMNS} FROM store_exception_history)) d""").fetchone()[0]
+        if new != old or differ:
+            print(f"older store prices left as they are: {old:,} rows, {new:,} after packing, {differ:,} differ")
+            raise psycopg.Rollback()
+        # Whoever may read the old table may read the view that takes its place.
+        for (role,) in conn.execute("""SELECT DISTINCT grantee FROM information_schema.role_table_grants
+                                       WHERE table_name = 'store_exception_history' AND table_schema = 'public'
+                                         AND privilege_type = 'SELECT' AND grantee <> current_user""").fetchall():
+            conn.execute(sql.SQL("GRANT SELECT ON history_again TO {}").format(
+                sql.SQL("PUBLIC") if role == "PUBLIC" else sql.Identifier(role)))
+        conn.execute("DROP TABLE store_exception_history")
+        conn.execute("ALTER VIEW history_again RENAME TO store_exception_history")
+    conn.execute("VACUUM (ANALYZE) exception_history_packed")
+    rows = conn.execute("SELECT count(*) FROM exception_history_packed").fetchone()[0]
+    print(f"older store prices packed: {old:,} rows are now {rows:,}, every price compared and the same")
+
+
 def maintain(db_url, full_stores, compact=False):
     import psycopg
 
@@ -254,6 +302,7 @@ def maintain(db_url, full_stores, compact=False):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         if compact:
             drop_old_lists(conn)
+            pack_old_history(conn)
         if full_stores:
             # stores is small (one row per store) but its product lists are rewritten daily;
             # VACUUM FULL gives that space back. It locks the table for a few seconds.
@@ -261,7 +310,7 @@ def maintain(db_url, full_stores, compact=False):
         if compact:
             # Writes the big tables anew without the holes that daily changes leave. Each table
             # is locked while that runs (seconds), so this is only started by hand.
-            for t in [t for t in CHURN_TABLES if t != "stores"] + ["products", "store_exception_history"]:
+            for t in [t for t in CHURN_TABLES if t != "stores"] + ["products"]:
                 conn.execute(f"VACUUM (FULL, ANALYZE) {t}")
         after = db_mb(conn.cursor())
         print(f"maintenance done: database {before:.0f} MB -> {after:.0f} MB")
