@@ -11,7 +11,9 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    env:
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,10 +31,12 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"
           S=$ANDROID_HOME/cmdline-tools/latest/bin
           yes | $S/sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools" > /dev/null
           echo no | $S/avdmanager create avd -n phone -k "system-images;android-35;google_apis;x86_64" -d pixel_6
-          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          $ANDROID_HOME/emulator/emulator -list-avds
+          $ANDROID_HOME/emulator/emulator -accel-check || true
       - name: Build the app with sample data
         working-directory: web
         run: |
@@ -41,9 +45,11 @@ jobs:
           node scripts/android.mjs
           cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --console=plain | tail -3
       - name: Try it
+        timeout-minutes: 9
         run: |
           A="$ANDROID_HOME/platform-tools/adb"; mkdir -p shots
-          timeout 600 $A wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 $A wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           sleep 10
           $A shell settings put global window_animation_scale 0
           $A install web/android/app/build/outputs/apk/release/app-release.apk
