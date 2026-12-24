@@ -20,6 +20,8 @@ describe('pack sizes', () => {
     expect(formatSize(null, 'kg')).toBe('po kg')
     expect(formatSize(null, 'kom')).toBeNull()
     expect(sizeNote('Mlijeko 1L', '1 l')).toBe('')
+    expect(sizeNote('Vino 0,75 l', '750 ml')).toBe('')
+    expect(sizeNote('Kruh', 'po kg')).toBe(' (po kg)')
     expect(sizeNote('Mlijeko', '1 l')).toBe(' (1 l)')
   })
 })

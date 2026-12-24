@@ -49,11 +49,21 @@ export function formatSize(quantity: string | null, unit: string | null): string
   return [quantity.replace('.', ','), unit].filter(Boolean).join(' ')
 }
 
+const BASE: Record<string, [number, string]> = { kg: [1000, 'g'], g: [1, 'g'], l: [1000, 'ml'], dl: [100, 'ml'], ml: [1, 'ml'], kom: [1, 'kom'] }
+
+/** Every amount in a text in one measure: "0,75 l" and "750 ml" are both "750ml". */
+function amounts(text: string): string[] {
+  return [...text.toLowerCase().matchAll(/(\d+(?:[.,]\d+)?)\s*(kg|g|dl|ml|l|kom)(?![\p{L}\d])/gu)].map(([, n, u]) => {
+    const [times, base] = BASE[u]
+    return Math.round(Number(n.replace(',', '.')) * times) + base
+  })
+}
+
 /** " (650 g)" unless the name already says the pack size. */
 export function sizeNote(name: string, size: string | null): string {
   if (!size) return ''
-  const squash = (t: string) => t.toLowerCase().replace(/\s+/g, '')
-  return squash(name).includes(squash(size)) ? '' : ` (${size})`
+  const own = amounts(size)[0]
+  return own && amounts(name).includes(own) ? '' : ` (${size})`
 }
 
 /** Croatian plural for counts: 1 artikl, 2 artikla, 5 artikala. */

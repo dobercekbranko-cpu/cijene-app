@@ -16,6 +16,13 @@ test("product names", () => {
     ["Mlijeko svježe 1,75 l", "Mlijeko svježe 1,75 l"],
     ["Krema za sunčanje ZF30 200ml", "Krema za sunčanje ZF30 200 ml"],
     ["KREMA NIVEA SUN ZF30", "Krema nivea sun ZF30"],
+    ["ADVENT.KALEN.BONNE MAMAN 675G", "Advent. kalen. Bonne Maman 675 g", "BONNE MAMAN"],
+    ["MLIJEKO UHT 2,8% S BUDGET 1L", "Mlijeko UHT 2,8% S Budget 1 l", "S-BUDGET"],
+    ["MLIJEKO UHT K PLUS 1L", "Mlijeko UHT K Plus 1 l", "K PLUS"],
+    ["KRUH KORNAT PAK.600G", "Kruh kornat pak. 600 g"],
+    ["Kruh fit 420g PAK", "Kruh fit 420 g"],
+    ["Milka Čokolada Alpine190G", "Milka Čokolada Alpine 190 g"],
+    ["Mlijeko 2.8% 1l", "Mlijeko 2,8% 1 l"],
     ["Vegeta 250 g", "Vegeta 250 g"],
     ["7UP 1,5L", "7UP 1,5 l"],
     ["PVC FOLIJA 30M", "PVC folija 30M"],
@@ -31,6 +38,8 @@ test("brands and places", () => {
   assert.equal(tidyBrand("K PLUS"), "K Plus");
   assert.equal(tidyBrand("S-BUDGET"), "S-Budget");
   assert.equal(tidyBrand(" "), null);
+  assert.equal(tidyBrand("#"), null);
+  assert.equal(tidyBrand("7UP"), "7UP");
   assert.equal(tidyPlace("KRK"), "Krk");
   assert.equal(tidyPlace("ILICA 201"), "Ilica 201");
   assert.equal(tidyPlace("ŽITNA ULICA BB"), "Žitna Ulica bb");

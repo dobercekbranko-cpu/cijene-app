@@ -48,7 +48,8 @@ export function HistoryChart({ productKey }: { productKey: string }) {
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Učitavam povijest cijena…" />}
       {state.status === 'done' && (
         <Chart
-          series={state.value.series}
+          series={cheapestNow(state.value.series)}
+          all={state.value.series.length}
           days={days}
           nameOf={(c) => state.value.series.find((s) => s.chain === c)?.chain_name ?? nameOf(c)}
         />
@@ -57,7 +58,15 @@ export function HistoryChart({ productKey }: { productKey: string }) {
   )
 }
 
-function Chart({ series, days, nameOf }: { series: HistorySeries[]; days: number; nameOf: (code: string) => string }) {
+const SHOWN = 6
+
+/** With twenty chains the lines hide each other: draw the ones that are cheapest today. */
+function cheapestNow(series: HistorySeries[]): HistorySeries[] {
+  const now = (s: HistorySeries) => s.points[s.points.length - 1]?.min ?? Infinity
+  return [...series].sort((a, b) => now(a) - now(b)).slice(0, SHOWN)
+}
+
+function Chart({ series, all, days, nameOf }: { series: HistorySeries[]; all: number; days: number; nameOf: (code: string) => string }) {
   const { rows, summary } = useMemo(() => {
     const byDate = new Map<string, Record<string, number | string>>()
     let low = { price: Infinity, chain: '', date: '' }
@@ -84,7 +93,10 @@ function Chart({ series, days, nameOf }: { series: HistorySeries[]; days: number
 
   return (
     <>
-      <p className="mt-3">{summary}</p>
+      <p className="mt-3">
+        {all > series.length && `Prikazano je ${series.length} lanaca koji su danas najjeftiniji. `}
+        {summary}
+      </p>
       <div role="img" aria-label={`Grafikon kretanja cijene, približno. ${summary}`} className="mt-2 h-56 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>

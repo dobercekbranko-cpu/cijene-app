@@ -46,8 +46,9 @@ export interface SearchResult extends ProductExtras {
   unit: string | null
   chains: string[]
   image_url: string | null
-  min_price: number
-  max_price: number
+  /** null when no store in the circle has it. */
+  min_price: number | null
+  max_price: number | null
 }
 
 export interface SearchResponse {
@@ -178,6 +179,7 @@ export interface BasketResponse {
 /** A product on special offer (contract v1.2). */
 export interface Offer extends ProductExtras {
   key: ProductKey
+  ean?: string | null
   name: string
   brand: string | null
   quantity: string | null

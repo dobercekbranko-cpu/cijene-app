@@ -129,7 +129,10 @@ function Comparison({ items }: { items: ListItem[] }) {
   const same = (b: StoreBasket) =>
     [b.total, ...b.lines.map((l) => `${l.used?.key ?? l.key}:${l.effective_price}`), ...b.missing.map((m) => m.key)].join('|')
   const completeGroups = groupStores(complete, same)
-  const incompleteGroups = groupStores(incomplete, same)
+  const incompleteGroups = groupStores(
+    incomplete.filter((b) => b.lines.length > 0), // a shop with nothing from the list is no help
+    same,
+  )
 
   return (
     <div className="flex flex-col gap-6" aria-live="polite" aria-busy={false}>

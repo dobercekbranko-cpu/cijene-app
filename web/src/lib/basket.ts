@@ -25,8 +25,9 @@ export function normalizeListItem(raw: Partial<ListItem> & { key: string }): Lis
   const group = typeof raw.group === 'string' && raw.group ? raw.group : null
   return {
     key: raw.key,
-    name: raw.name ?? raw.key,
-    size: raw.size ?? null,
+    // Lists saved before 24 Dec 2026 may hold the shop's till codes ("..._OC", "1,000 L L").
+    name: (raw.name ?? raw.key).replace(/_+[A-Z0-9]{1,4}$/, ''),
+    size: raw.size && /^(\d+([.,]\d+)? (g|kg|ml|l|kom)|po kg)$/.test(raw.size) ? raw.size : null,
     qty: clampQty(raw.qty ?? 1),
     match: raw.match === 'similar' && group ? 'similar' : 'exact',
     group,

@@ -8,6 +8,7 @@ import { AddButton } from '../components/AddButton'
 import { useAddToBasket } from '../components/AddToBasket'
 import { ProductPicture } from '../components/ProductPhoto'
 import { ScanDialog, canScan } from '../components/ScanDialog'
+import { pickOffers } from '../lib/pickOffers'
 import type { SearchResult } from '../api'
 
 const SUGGESTIONS = ['mlijeko', 'kava', 'jaja', 'kruh', 'ulje', 'čokolada', 'voda', 'brašno']
@@ -41,7 +42,7 @@ export default function Home() {
   }, [text, setParams])
 
   const results = useAsync(
-    query.length >= 2 ? (s) => api.search(query, { limit: 30, near: near ?? undefined }, s) : null,
+    query.length >= 2 ? (s) => api.search(query, { limit: 50, near: near ?? undefined }, s) : null,
     [query, near?.lat, near?.lon, near?.radius_km],
   )
 
@@ -115,9 +116,9 @@ export default function Home() {
 function OfferShelf() {
   const { api } = useApp()
   const near = useNear()
-  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 12 }, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 100 }, s) : null, [near?.lat, near?.lon, near?.radius_km])
   if (state.status === 'error' || (state.status === 'done' && state.value.offers.length === 0)) return null
-  const offers = state.status === 'done' ? state.value.offers : null
+  const offers = state.status === 'done' ? pickOffers(state.value.offers) : null
   return (
     <section aria-labelledby="shelf-h">
       <div className="mb-2 flex items-end justify-between gap-3">
@@ -202,21 +203,33 @@ function Results({ state, query }: { state: ReturnType<typeof useAsync<{ results
   const add = useAddToBasket()
   if (state.status === 'loading' || state.status === 'idle') return <Spinner label="Tražim…" />
   if (state.status === 'error') return <ErrorNote message={state.message} />
-  const list = state.value.results
+  const list = state.value.results.filter((r) => r.min_price != null)
+  const elsewhere = state.value.results.filter((r) => r.min_price == null)
   return (
     <section aria-labelledby="res-h">
       <h2 id="res-h" className="h-part mb-2" aria-live="polite">
-        {list.length === 0 ? `Nema proizvoda za „${query}”` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini`}
+        {list.length === 0 ? elsewhere.length ? 'Ništa u vašem krugu' : `Nema proizvoda za „${query}”` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini`}
       </h2>
-      {list.length === 0 && (
+      {list.length === 0 && elsewhere.length === 0 && (
         <p className="text-ink-soft">{/^\d{8,14}$/.test(query) ? 'Taj barkod nije u cjenicima lanaca koje pratimo. Pokušajte nazivom proizvoda.' : 'Pokušajte kraćim nazivom ili samo markom, npr. „Dukat”, ili povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.'}</p>
       )}
+      {list.length === 0 && elsewhere.length > 0 && <p className="text-ink-soft">Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.</p>}
       {list.length > 0 && (
         <ul className="band-list">
           {list.map((r) => (
             <ResultRow key={r.key} r={r} onAdd={add.request} />
           ))}
         </ul>
+      )}
+      {elsewhere.length > 0 && (
+        <>
+          <h3 className="h-part mb-2 mt-6 !text-[1.4rem]">Nema ih u vašem krugu</h3>
+          <ul className="band-list">
+            {elsewhere.slice(0, 15).map((r) => (
+              <ResultRow key={r.key} r={r} onAdd={add.request} />
+            ))}
+          </ul>
+        </>
       )}
       {add.message && (
         <p role="alert" className="mt-2 text-miss">
@@ -243,7 +256,7 @@ function ResultRow({ r, onAdd }: { r: SearchResult; onAdd: ReturnType<typeof use
             <span className="mt-1 flex items-end gap-2">
               <PriceFigure amount={r.min_price} className="text-[1.9rem]" />
               <span className="pb-1 text-sm leading-tight text-ink-soft">
-                {r.max_price > r.min_price && (
+                {r.max_price != null && r.max_price > r.min_price && (
                   <>
                     do <span className="num">{formatEur(r.max_price)}</span>,{' '}
                   </>
@@ -252,7 +265,9 @@ function ResultRow({ r, onAdd }: { r: SearchResult; onAdd: ReturnType<typeof use
               </span>
             </span>
           ) : (
-            <span className="mt-1 text-sm text-ink-soft">Nema ga u vašem krugu</span>
+            <span className="mt-1 text-sm text-ink-soft">
+              {r.chains.length} {plural(r.chains.length, 'lanac', 'lanca', 'lanaca')}, dalje od vas
+            </span>
           )}
         </span>
       </Link>

@@ -39,11 +39,20 @@ export function tidyName(name: string | null, brand?: string | null): string | n
   if (!name) return name;
   let s = name.replace(/_+[A-Z0-9]{1,4}\s*$/, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return name;
+  s = s.replace(/(\p{L}{2})\.(?=\p{L}{2}|\d)/gu, "$1. "); // "Križ.mljekara", "Dr.Oetker", "PAK.600G"
+  s = s.replace(/(\p{L}{3})(?=\d+(?:[.,]\d+)?\s?(?:kg|g|ml|l)(?![\p{L}\d]))/giu, "$1 "); // "Alpine190g"
+  s = s.replace(/(\d)\.(\d+) ?%/g, "$1,$2%");
+  s = s.replace(/\s+pak\.?$/iu, ""); // "packed" says nothing at the end of a name
   if (shouting(s)) {
     const brandWords = new Set((brand ?? "").split(/[^\p{L}\d]+/u).filter((w) => w.length > 2).map(fold));
     s = upperFirst(s.split(" ").map((w) => lowerWord(w, brandWords)).join(" "));
+    // "s budget" → "S Budget", "k plus" → "K Plus"
+    const parts = (tidyBrand(brand ?? null) ?? "").split(/[\s-]+/).filter((w) => /^[\p{L}\d]+$/u.test(w));
+    if (parts.length > 1) {
+      const inName = new RegExp(String.raw`(?<![\p{L}\d])${parts.join("([ -]+)")}(?![\p{L}\d])`, "giu");
+      s = s.replace(inName, (_m, ...gaps) => parts.map((w, i) => (i ? gaps[i - 1] : "") + w).join(""));
+    }
   }
-  s = s.replace(/(\p{Ll})\.(?=\p{L}{2})/gu, "$1. "); // "Križ.mljekara", "Dr.Oetker"
   s = trimZeros(s).replace(UNIT_AFTER_NUMBER, (_m, d, u) => `${d} ${u.toLowerCase() === "gr" ? "g" : u.toLowerCase()}`);
   return s;
 }
@@ -52,7 +61,7 @@ export function tidyName(name: string | null, brand?: string | null): string | n
 export function tidyBrand(brand: string | null): string | null {
   if (!brand) return null;
   const s = brand.replace(/\s+/g, " ").trim();
-  if (!s) return null;
+  if (!/\p{L}{2}|\p{L}.*\d|\d.*\p{L}/u.test(s)) return null; // "#", "-", "0"
   if (!shouting(s)) return s;
   return s.replace(/\p{L}+/gu, (w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()));
 }

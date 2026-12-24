@@ -15,7 +15,7 @@ function pick(text: string, n: number): number {
 export function packShape(name: string, unit: string | null): Shape {
   const n = fold(name)
   if (/mlijek|jogurt|kefir|vrhnj/.test(n)) return 'carton'
-  if (/ulje|sok\b|voda|piv[oa]|vino|sirup|ocat|cola|sampon|deterdz/.test(n)) return 'bottle'
+  if (/ulje|sok\b|voda|piv[oa]\b|vino\b|sirup|ocat|cola|sampon|deterdz/.test(n)) return 'bottle'
   if (/kava|dzem|pekmez|med\b|umak|kras?tav|ajvar|majonez|pastet|tuna|sardin/.test(n)) return 'jar'
   if (/kruh|brasno|secer|riza|cips|smoki|tjestenin|spag|banan|jabuk|krumpir|luk\b/.test(n)) return 'bag'
   if (unit === 'l' || unit === 'ml') return 'bottle'
@@ -23,8 +23,12 @@ export function packShape(name: string, unit: string | null): Shape {
   return 'box'
 }
 
+const OWN_LABEL = /konzum|kaufland|\bspar\b|lidl|tommy|plodine|studenac|vlastit|pekara|proizvod/
+
 /** The word on the label: the brand if there is one, else the first real word of the name. */
 export function packWord(name: string, brand: string | null): string {
+  // A chain's own label says little on a shelf: "Pastrva", not "Konzum".
+  if (brand && OWN_LABEL.test(fold(brand))) brand = null
   if (brand && brand.length <= 11) return brand
   const words = `${brand ?? ''} ${name}`.split(/[^\p{L}\d&'-]+/u).filter((w) => /\p{L}{2}/u.test(w))
   const w = words[0] ?? ''
