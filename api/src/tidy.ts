@@ -60,7 +60,8 @@ export function tidyName(name: string | null, brand?: string | null): string | n
 /** "DUKAT" → "Dukat"; short names ("KTC", "AIA") stay as they are. */
 export function tidyBrand(brand: string | null): string | null {
   if (!brand) return null;
-  const s = brand.replace(/\s+/g, " ").trim();
+  // Stray marks around it go too: "`Z bregov", "'Kraš", "Podravka *".
+  const s = brand.replace(/\s+/g, " ").replace(/^[^\p{L}\d]+|[^\p{L}\d.!)®™&+]+$/gu, "");
   if (!/\p{L}{2}|\p{L}.*\d|\d.*\p{L}/u.test(s)) return null; // "#", "-", "0"
   if (!shouting(s)) return s;
   return s.replace(/\p{L}+/gu, (w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()));
