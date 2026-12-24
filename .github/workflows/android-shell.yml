@@ -1,0 +1,51 @@
+name: Build the Android shell
+
+# The native part of the Android app: icon, permissions, back button, sharing. It holds only a
+# placeholder page; the web app is put inside and the file is signed elsewhere, so nothing here is
+# an app to install.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Make the project around a placeholder page
+        run: |
+          npm ci --no-audit --no-fund
+          mkdir -p dist && echo '<!doctype html><title>Cijene</title>' > dist/index.html
+          node scripts/android.mjs
+      - name: Build
+        run: |
+          cd android && chmod +x gradlew && ./gradlew assembleRelease lintRelease --no-daemon --console=plain
+          ls -l app/build/outputs/apk/release/
+      - name: Keep the file
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-shell
+          path: web/android/app/build/outputs/apk/release/*.apk
+          retention-days: 3
+      - name: Write it into the log as text
+        run: |
+          f=$(ls android/app/build/outputs/apk/release/*.apk)
+          sha256sum "$f"
+          base64 -w 100000 "$f" | sed 's/^/shell-part /'
