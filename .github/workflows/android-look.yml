@@ -72,10 +72,10 @@ jobs:
           a shell am start -W -n hr.cijene.app/.MainActivity; sleep 8; sees "to kupujete" "the first screen opens"
           tap Akcije; sees "Akcije u blizini" "the offers open"
           key BACK; sees "to kupujete" "back returns to the first screen"
-          tap "Zagreb, centar"; sees "Gdje kupujete" "the place window opens"; shot lokacija 1
+          tap Lokacija; sees "Gdje kupujete" "the place window opens"; shot lokacija 1
           key BACK; sees "to kupujete" "back closes the window only"
           tap Karta; sees "Trgovine u blizini" "the map screen opens"; shot karta 8
-          tap Košarica; sees "ari" "the basket opens"; shot kosarica 1
+          tap "Košarica"; sees "ari" "the basket opens"; shot kosarica 1
           key BACK; key BACK; key BACK; key BACK; shot izlaz 1
           top | grep -q hr.cijene.app && { echo "::error::back does not leave the app"; bad=1; } || echo "ok: back leaves the app"
           a shell am start -W -n hr.cijene.app/.MainActivity > /dev/null; sees "to kupujete" "it opens again"
