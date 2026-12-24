@@ -25,6 +25,7 @@ export function packShape(name: string, unit: string | null): Shape {
 
 /** The word on the label: the brand if there is one, else the first real word of the name. */
 export function packWord(name: string, brand: string | null): string {
+  if (brand && brand.length <= 11) return brand
   const words = `${brand ?? ''} ${name}`.split(/[^\p{L}\d&'-]+/u).filter((w) => /\p{L}{2}/u.test(w))
   const w = words[0] ?? ''
   return w.length > 11 ? w.slice(0, 10) + '.' : w

@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { isNative } from '../lib/native'
 import { useApp } from '../state/AppState'
 
 /**
@@ -20,7 +21,7 @@ export function LocalDataNotice({ variant = 'compact' }: { variant?: 'compact' |
     const seen = !!data.settings.localDataNoticeSeenAt
     return (
       <p className="mt-2 text-sm text-ink-soft">
-        {seen ? 'Spremljeno samo na ovom uređaju.' : 'Košarica je spremljena samo na ovom uređaju i nestaje ako obrišete podatke preglednika.'}{' '}
+        {seen ? 'Spremljeno samo na ovom uređaju.' : `Košarica je spremljena samo na ovom uređaju i nestaje ako obrišete ${isNative ? 'aplikaciju' : 'podatke preglednika'}.`}{' '}
         <Link to="/ja" className="font-semibold text-sea underline underline-offset-4">
           Više o tome
         </Link>
@@ -42,7 +43,7 @@ export function LocalDataNotice({ variant = 'compact' }: { variant?: 'compact' |
         Vaša košarica je samo na ovom uređaju
       </h2>
       <p className="mt-1">
-        Popis i postavke spremamo u ovaj preglednik, pa ih nećete vidjeti na drugom uređaju, a nestat će ako obrišete podatke preglednika.
+        Popis i postavke spremamo u {isNative ? 'ovu aplikaciju' : 'ovaj preglednik'}, pa ih nećete vidjeti na drugom uređaju, a nestat će ako obrišete {isNative ? 'aplikaciju' : 'podatke preglednika'}.
       </p>
     </aside>
   )

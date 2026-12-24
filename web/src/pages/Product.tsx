@@ -39,7 +39,7 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
   const size = formatSize(product.quantity, product.unit)
   const best = prices[0]
   const groups = groupStores(prices, (p) => [p.effective_price, p.price, p.special_price, p.available].join('|'))
-  const about = [product.brand && !product.name.toLowerCase().includes(product.brand.toLowerCase()) ? product.brand : null, size].filter(Boolean).join(', ')
+  const about = [product.brand && !product.name.toLowerCase().includes(product.brand.toLowerCase()) ? product.brand : null, sizeNote(product.name, size) ? size : null].filter(Boolean).join(', ')
 
   return (
     <>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../state/AppState'
 import { useInstall } from '../lib/install'
+import { isNative } from '../lib/native'
 import { formatDateLong } from '../lib/format'
 import { LocalDataNotice } from '../components/LocalDataNotice'
 import { PageTitle, SampleDataNote } from '../components/bits'
@@ -38,7 +39,7 @@ export default function Me() {
         </p>
       </section>
 
-      <section aria-labelledby="app-h" className="band">
+      {!isNative && <section aria-labelledby="app-h" className="band">
         <h2 id="app-h" className="h-part">
           Aplikacija na početnom zaslonu
         </h2>
@@ -56,7 +57,7 @@ export default function Me() {
             U izborniku preglednika odaberite „Dodaj na početni zaslon” (Android) ili „Dijeli”, pa „Dodaj na početni zaslon” (iPhone).
           </p>
         )}
-      </section>
+      </section>}
 
       <section aria-labelledby="data-h" className="band">
         <h2 id="data-h" className="h-part">

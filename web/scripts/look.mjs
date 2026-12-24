@@ -23,7 +23,7 @@ async function run(width, prefix) {
       const small = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css', fullPage: full })
       console.log(`picture ${prefix}-${name} ` + small.toString('base64'))
     }
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    const wide = await page.evaluate((w) => document.documentElement.scrollWidth - w, width)
     if (wide > 1) {
       problems++
       const who = await page.evaluate(() => [...document.querySelectorAll('main *, header *, nav *')].filter((e) => e.getBoundingClientRect().right > screen.width + 1 && !e.closest('.shelf, .overflow-x-auto')).slice(0, 5).map((e) => e.outerHTML.slice(0, 140)))

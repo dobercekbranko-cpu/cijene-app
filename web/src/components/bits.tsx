@@ -48,8 +48,8 @@ export function Price({ amount, className = '' }: { amount: number; className?: 
 
 export function ChainName({ code, name, className = '' }: { code: string; name: string; className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 font-bold ${className}`}>
-      <span aria-hidden="true" className="inline-block h-[0.9em] w-1.5 rounded-[1px]" style={{ background: chainColor(code) }} />
+    <span className={`font-bold ${className}`}>
+      <span aria-hidden="true" className="mr-1.5 inline-block h-[0.85em] w-1.5 rounded-[1px] align-[-0.06em]" style={{ background: chainColor(code) }} />
       {name}
     </span>
   )

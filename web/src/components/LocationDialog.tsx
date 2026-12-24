@@ -66,7 +66,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
           busy: false,
           error:
             err.code === err.PERMISSION_DENIED
-              ? 'Pristup lokaciji je odbijen. Dopustite ga u postavkama preglednika ili upišite mjesto.'
+              ? 'Pristup lokaciji je odbijen. Dopustite ga u postavkama uređaja ili upišite mjesto.'
               : 'Lokacija trenutno nije dostupna. Upišite mjesto ili odaberite na karti.',
         })
       },

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { encodeList, publicUrl } from '../lib/share'
+import { nativeShare } from '../lib/native'
 import type { ListItem } from '../lib/basket'
 
 /** Send the basket to someone as a link. The list is inside the link; no server keeps it. */
@@ -11,6 +12,7 @@ export function ShareButton({ items }: { items: ListItem[] }) {
   async function share() {
     const url = `${base}#/popis/${encodeList(items)}`
     setMessage(null)
+    if (await nativeShare('Moj popis za kupnju:', url)) return
     if (navigator.share) {
       try {
         await navigator.share({ title: 'Popis za kupnju', text: 'Moj popis za kupnju:', url })

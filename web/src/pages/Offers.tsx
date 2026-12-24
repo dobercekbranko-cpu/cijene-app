@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 import { formatDistance, formatEur, formatSize, plural, sizeNote } from '../lib/format'
-import { ApproxBadge, ChainName, ErrorNote, PageTitle, PublishedOn, ShelfTag, Spinner } from '../components/bits'
+import { ChainName, ErrorNote, PageTitle, PublishedOn, ShelfTag, Spinner } from '../components/bits'
 import { AddButton } from '../components/AddButton'
 import { ProductPicture } from '../components/ProductPhoto'
 import { useAddToBasket } from '../components/AddToBasket'
@@ -96,8 +96,7 @@ function OfferRow({ o, onAdd }: { o: Offer; onAdd: () => void }) {
           {o.weak && <span className="mt-1 text-sm font-semibold text-miss">Oprez: u zadnjih 30 dana bilo je i jeftinije.</span>}
           <span className="mt-1.5 text-sm leading-snug text-ink-soft">
             <ChainName code={o.store.chain} name={o.store.chain_name} className="text-ink" />, {o.store.address},{' '}
-            {formatDistance(o.store.distance_km, o.store.location_precision, false)}
-            {o.store.location_precision === 'town' && <ApproxBadge />}, <PublishedOn date={o.store.price_date} />
+            {formatDistance(o.store.distance_km, o.store.location_precision, false)}, <PublishedOn date={o.store.price_date} />
           </span>
         </span>
       </Link>

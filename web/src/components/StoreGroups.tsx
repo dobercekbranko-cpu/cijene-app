@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import type { Store } from '../api'
 import { formatDistance, plural } from '../lib/format'
-import { ApproxBadge, ChainName, PublishedOn } from './bits'
+import { ChainName, PublishedOn } from './bits'
 
 /** The nearest shop of a group of shops with the same price, and the others when asked for. */
 export function GroupedStores({ first, others }: { first: Store; others: Store[] }) {
@@ -13,7 +13,6 @@ export function GroupedStores({ first, others }: { first: Store; others: Store[]
       <p className="leading-snug">{first.address}</p>
       <p className="text-sm text-ink-soft">
         {formatDistance(first.distance_km, first.location_precision)}
-        {first.location_precision === 'town' && <ApproxBadge />}
         {', '}
         <PublishedOn date={first.price_date} />
       </p>

@@ -63,8 +63,8 @@ export default function Home() {
               autoComplete="off"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Naziv, marka ili barkod"
-              className="min-h-14 w-full min-w-0 rounded-lg bg-transparent px-4 text-lg outline-none placeholder:text-ink-soft"
+              placeholder="Naziv ili barkod"
+              className="in-row min-h-14 w-full min-w-0 rounded-lg bg-transparent px-4 text-lg placeholder:text-ink-soft"
             />
             {canScan() && (
               <button

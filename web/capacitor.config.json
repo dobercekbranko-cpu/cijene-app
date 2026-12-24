@@ -1,0 +1,7 @@
+{
+  "appId": "hr.cijene.app",
+  "appName": "Cijene",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#eff3f4" },
+  "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
+}

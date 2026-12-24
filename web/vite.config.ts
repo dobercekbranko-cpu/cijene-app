@@ -12,6 +12,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
+      // Inside the Android app every file is on the phone already.
+      disable: process.env.VITE_NATIVE === '1',
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
