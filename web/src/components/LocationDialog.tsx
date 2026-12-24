@@ -83,7 +83,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
     >
       <div className="flex flex-col gap-5 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="flex items-start justify-between gap-4">
-          <h2 id="loc-title" className="font-display text-2xl font-bold">
+          <h2 id="loc-title" className="h-part !text-[2.1rem]">
             Gdje kupujete?
           </h2>
           <button type="button" onClick={onClose} className="-mr-2 -mt-1 min-h-11 min-w-11 rounded-full font-semibold text-sea">
@@ -99,7 +99,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
           type="button"
           onClick={useGps}
           disabled={gps.busy}
-          className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-sea px-4 font-semibold text-white hover:bg-sea-dark disabled:opacity-60"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-sea px-4 font-semibold text-white hover:bg-sea-dark disabled:opacity-60"
         >
           <PinIcon />
           {gps.busy ? 'Tražim vašu lokaciju…' : 'Koristi moju lokaciju'}
@@ -121,11 +121,11 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
             onChange={(e) => setTown(e.target.value)}
             placeholder="npr. Osijek"
             autoComplete="off"
-            className="min-h-12 w-full rounded-xl border border-line bg-paper px-4 text-lg"
+            className="min-h-12 w-full rounded-lg border border-line bg-paper px-4 text-lg"
           />
           {q.length === 1 && <p className="mt-2 text-sm text-ink-soft">Upišite barem dva slova.</p>}
           {q.length >= 2 && (
-            <ul className="mt-2 divide-y divide-line rounded-xl border border-line" aria-label="Pronađena mjesta" aria-busy={searching}>
+            <ul className="mt-2 divide-y divide-line rounded-lg border border-line" aria-label="Pronađena mjesta" aria-busy={searching}>
               {searching && <li className="p-3 text-ink-soft">Tražim…</li>}
               {!searching && found.offline && matches.length > 0 && (
                 <li className="p-3 text-sm text-ink-soft">Bez veze s poslužiteljem: prikazujem samo veće gradove.</li>
@@ -159,7 +159,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
             onClose()
             navigate('/karta?odabir=1')
           }}
-          className="min-h-12 rounded-xl border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash"
+          className="min-h-12 rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash"
         >
           Odaberi točku na karti
         </button>
@@ -167,7 +167,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
         <div>
           <label htmlFor={radiusId} className="flex items-baseline justify-between font-semibold">
             Udaljenost do trgovine
-            <output htmlFor={radiusId} className="num font-display text-xl">
+            <output htmlFor={radiusId} className="num text-lg font-bold">
               {radius} km
             </output>
           </label>

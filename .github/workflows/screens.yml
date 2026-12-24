@@ -1,0 +1,44 @@
+name: Look at the screens
+
+# Opens every screen of the web app (sample data) on a phone-sized browser, checks it with axe for
+# people who use a screen reader or see less well, and keeps a picture of each screen.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build with sample data
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Install the test browser
+        run: |
+          mkdir -p "$RUNNER_TEMP/look" && cp scripts/look.mjs "$RUNNER_TEMP/look/" && cd "$RUNNER_TEMP/look"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund playwright@1 @axe-core/playwright@4
+          npx playwright install --with-deps chromium
+      - name: Open every screen
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          sleep 3
+          cd "$RUNNER_TEMP/look" && node look.mjs http://localhost:4173/ out
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: ${{ runner.temp }}/look/out
+          retention-days: 3

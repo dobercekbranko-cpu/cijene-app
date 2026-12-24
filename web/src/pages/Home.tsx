@@ -2,11 +2,11 @@ import { useEffect, useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
-import { formatSize, plural } from '../lib/format'
-import { ErrorNote, PageTitle, Price, Spinner } from '../components/bits'
-import { LocalDataNotice } from '../components/LocalDataNotice'
+import { formatDateLong, formatEur, formatSize, plural, sizeNote } from '../lib/format'
+import { ChainName, ErrorNote, PageTitle, PriceFigure, ShelfTag, Spinner } from '../components/bits'
+import { AddButton } from '../components/AddButton'
 import { useAddToBasket } from '../components/AddToBasket'
-import { ProductPhoto } from '../components/ProductPhoto'
+import { ProductPicture } from '../components/ProductPhoto'
 import { ScanDialog, canScan } from '../components/ScanDialog'
 import type { SearchResult } from '../api'
 
@@ -44,60 +44,52 @@ export default function Home() {
     query.length >= 2 ? (s) => api.search(query, { limit: 30, near: near ?? undefined }, s) : null,
     [query, near?.lat, near?.lon, near?.radius_km],
   )
-  const stores = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.lat, near?.lon, near?.radius_km])
+
+  const searching = query.length >= 2
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <div>
         <PageTitle>Što kupujete?</PageTitle>
-        <p className="mt-1 text-ink-soft">
-          Usporedite službene cijene u trgovinama
-          {stores.status === 'done' ? (
-            <>
-              {' '}
-              oko vas:{' '}
-              <Link to="/karta" className="font-semibold text-sea underline underline-offset-4">
-                {stores.value.stores.length} {plural(stores.value.stores.length, 'trgovina', 'trgovine', 'trgovina')} u krugu od {near?.radius_km} km
-              </Link>
-              .
-            </>
-          ) : (
-            ' oko vas.'
-          )}
-        </p>
-      </div>
-
-      <form role="search" onSubmit={(e) => (e.preventDefault(), setQuery(text.trim()))}>
-        <label htmlFor={inputId} className="sr-only">
-          Traži proizvod
-        </label>
-        <div className="relative">
-          <svg aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-soft" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m20 20-4.2-4.2" />
-          </svg>
-          <input
-            id={inputId}
-            type="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="npr. mlijeko ili Vegeta"
-            className="min-h-14 w-full rounded-2xl border-2 border-ink bg-card pl-12 pr-4 text-lg shadow-[0_3px_0_var(--color-ink)] placeholder:text-ink-soft/80"
-          />
-        </div>
-        <p className="mt-2 text-sm text-ink-soft">Naziv, marka ili barkod. Kvačice nisu obavezne.</p>
-        {canScan() && (
-          <button
-            type="button"
-            onClick={() => setScan(true)}
-            className="mt-2 min-h-12 w-full rounded-xl border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash"
-          >
-            Skeniraj barkod kamerom
-          </button>
+        <form role="search" className="mt-3" onSubmit={(e) => (e.preventDefault(), setQuery(text.trim()))}>
+          <label htmlFor={inputId} className="sr-only">
+            Traži proizvod
+          </label>
+          <div className="flex items-stretch rounded-lg border-2 border-ink bg-card focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-sea">
+            <input
+              id={inputId}
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Naziv, marka ili barkod"
+              className="min-h-14 w-full min-w-0 rounded-lg bg-transparent px-4 text-lg outline-none placeholder:text-ink-soft"
+            />
+            {canScan() && (
+              <button
+                type="button"
+                onClick={() => setScan(true)}
+                aria-label="Skeniraj barkod kamerom"
+                className="grid w-16 shrink-0 place-items-center border-l border-line text-sea hover:bg-sea-wash"
+              >
+                <BarcodeIcon />
+              </button>
+            )}
+          </div>
+        </form>
+        {!searching && (
+          <ul aria-label="Često se traži" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+            {SUGGESTIONS.map((s) => (
+              <li key={s} className="shrink-0">
+                <button type="button" onClick={() => setText(s)} className="min-h-11 rounded-lg border border-line bg-card px-3.5 font-semibold hover:border-sea hover:text-sea">
+                  {s}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-      </form>
+      </div>
       <ScanDialog
         open={scan}
         onClose={() => setScan(false)}
@@ -107,41 +99,102 @@ export default function Home() {
         }}
       />
 
-      {query.length < 2 && (
-        <section aria-labelledby="sug-h">
-          <h2 id="sug-h" className="mb-2 text-lg font-bold">
-            Često se traži
-          </h2>
-          <ul className="flex flex-wrap gap-2">
-            {SUGGESTIONS.map((s) => (
-              <li key={s}>
-                <button
-                  type="button"
-                  onClick={() => setText(s)}
-                  className="min-h-11 rounded-full border border-line bg-card px-4 font-medium hover:border-sea hover:text-sea"
-                >
-                  {s}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {searching ? (
+        <Results state={results} query={query} />
+      ) : (
+        <>
+          <OfferShelf />
+          <Nearby />
+        </>
       )}
-
-      {query.length < 2 && (
-        <Link
-          to="/akcije"
-          className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 font-semibold hover:border-sea hover:text-sea"
-        >
-          Akcije u trgovinama u blizini
-          <span aria-hidden="true" className="text-sea">›</span>
-        </Link>
-      )}
-
-      {query.length >= 2 && <Results state={results} query={query} />}
-
-      <LocalDataNotice />
     </div>
+  )
+}
+
+/** The best offers nearby, standing on one shelf that slides sideways. */
+function OfferShelf() {
+  const { api } = useApp()
+  const near = useNear()
+  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 12 }, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  if (state.status === 'error' || (state.status === 'done' && state.value.offers.length === 0)) return null
+  const offers = state.status === 'done' ? state.value.offers : null
+  return (
+    <section aria-labelledby="shelf-h">
+      <div className="mb-2 flex items-end justify-between gap-3">
+        <h2 id="shelf-h" className="h-part">
+          Na akciji u blizini
+        </h2>
+        <Link to="/akcije" className="flex min-h-11 items-end pb-0.5 font-semibold text-sea underline underline-offset-4">
+          Sve akcije
+        </Link>
+      </div>
+      {offers ? (
+        <ul className="shelf">
+          {offers.map((o) => (
+            <li key={o.key}>
+              <Link to={`/proizvod/${encodeURIComponent(o.key)}`} className="flex h-full flex-col focus-visible:-outline-offset-4">
+                <span aria-hidden="true" className="flex h-32 items-end justify-center px-3 pt-4">
+                  <ProductPicture p={o} className="h-28 w-24" />
+                </span>
+                <span aria-hidden="true" className="rail block" />
+                <span className="flex flex-1 flex-col items-start px-3 pb-3">
+                  <span className="order-2 mt-2 line-clamp-3 font-semibold leading-tight">{o.name}</span>
+                  <ShelfTag amount={o.special_price} size="sm" className="order-1 -mt-1.5" />
+                  <span className="order-3 mt-1 text-sm text-ink-soft">
+                    prije <span className="num">{formatEur(o.regular_price)}</span>
+                  </span>
+                  <span className="order-4 mt-auto pt-1 text-sm">
+                    <ChainName code={o.store.chain} name={o.store.chain_name} />
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div role="status" className="band">
+          <span className="sr-only">Tražim akcije…</span>
+          <div aria-hidden="true" className="h-56" />
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Nearby() {
+  const { api, meta } = useApp()
+  const near = useNear()
+  const stores = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  if (stores.status !== 'done') return null
+  const n = stores.value.stores.length
+  const chains = new Set(stores.value.stores.map((s) => s.chain)).size
+  return (
+    <section aria-labelledby="near-h">
+      <h2 id="near-h" className="h-part">
+        {n} {plural(n, 'trgovina', 'trgovine', 'trgovina')} oko vas
+      </h2>
+      <p className="mt-1.5 text-ink-soft">
+        {n > 0 ? (
+          <>
+            Uspoređujemo službene cijene {chains} {plural(chains, 'lanca', 'lanca', 'lanaca')} u krugu od {near?.radius_km} km
+            {meta && <>, objavljene {formatDateLong(meta.latest_price_date)}</>}{' '}
+            <Link to="/karta" className="font-semibold text-sea underline underline-offset-4">
+              Pogledajte kartu
+            </Link>
+          </>
+        ) : (
+          'Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.'
+        )}
+      </p>
+    </section>
+  )
+}
+
+function BarcodeIcon() {
+  return (
+    <svg aria-hidden="true" width="30" height="24" viewBox="0 0 30 24" fill="currentColor">
+      <path d="M2 2h2v20H2zM6 2h1.5v20H6zM10 2h3v20h-3zM15 2h1.5v20H15zM19 2h2v20h-2zM23 2h1.5v20H23zM26.5 2H28v20h-1.5z" />
+    </svg>
   )
 }
 
@@ -152,18 +205,19 @@ function Results({ state, query }: { state: ReturnType<typeof useAsync<{ results
   const list = state.value.results
   return (
     <section aria-labelledby="res-h">
-      <h2 id="res-h" className="mb-2 text-lg font-bold" aria-live="polite">
-        {list.length === 0 ? `Nema proizvoda za „${query}”` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')}`}
+      <h2 id="res-h" className="h-part mb-2" aria-live="polite">
+        {list.length === 0 ? `Nema proizvoda za „${query}”` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini`}
       </h2>
       {list.length === 0 && (
         <p className="text-ink-soft">{/^\d{8,14}$/.test(query) ? 'Taj barkod nije u cjenicima lanaca koje pratimo. Pokušajte nazivom proizvoda.' : 'Pokušajte kraćim nazivom ili samo markom, npr. „Dukat”, ili povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.'}</p>
       )}
-      {list.length > 0 && <p className="mb-2 text-sm text-ink-soft">Cijene u trgovinama u vašem krugu.</p>}
-      <ul className="flex flex-col gap-2">
-        {list.map((r) => (
-          <ResultRow key={r.key} r={r} onAdd={add.request} />
-        ))}
-      </ul>
+      {list.length > 0 && (
+        <ul className="band-list">
+          {list.map((r) => (
+            <ResultRow key={r.key} r={r} onAdd={add.request} />
+          ))}
+        </ul>
+      )}
       {add.message && (
         <p role="alert" className="mt-2 text-miss">
           {add.message}
@@ -175,44 +229,39 @@ function Results({ state, query }: { state: ReturnType<typeof useAsync<{ results
 }
 
 function ResultRow({ r, onAdd }: { r: SearchResult; onAdd: ReturnType<typeof useAddToBasket>['request'] }) {
-  const { data } = useApp()
   const size = formatSize(r.quantity, r.unit)
-  const inList = data?.list.items.find((i) => i.key === r.key)
   return (
-    <li className="flex items-stretch overflow-hidden rounded-xl border border-line bg-card">
-      <Link to={`/proizvod/${encodeURIComponent(r.key)}`} className="flex min-h-16 flex-1 items-center gap-3 py-3 pl-3 pr-2 hover:bg-sea-wash/50">
-        <ProductPhoto src={r.thumb_url ?? r.image_url} credit={r.image_credit} size="sm" />
-        <span className="flex min-w-0 flex-col">
-          <span className="font-semibold leading-snug">{r.name}</span>
-          <span className="mt-0.5 text-sm text-ink-soft">
-            {r.min_price === r.max_price ? (
-              <>
-                <Price amount={r.min_price} className="text-ink" /> u svim trgovinama
-              </>
-            ) : (
-              <>
-                od <Price amount={r.min_price} className="text-ink" /> do <Price amount={r.max_price} />
-              </>
-            )}
-            {', '}
-            {r.chains.length} {plural(r.chains.length, 'lanac', 'lanca', 'lanaca')}
+    <li className="on-shelf flex items-end gap-2 pr-4">
+      <Link to={`/proizvod/${encodeURIComponent(r.key)}`} className="flex min-w-0 flex-1 items-end gap-3 pl-4 pt-3 hover:text-sea focus-visible:-outline-offset-4">
+        <ProductPicture p={r} className="h-[4.75rem] w-14" />
+        <span className="flex min-w-0 flex-1 flex-col pb-2.5">
+          <span className="font-semibold leading-tight">
+            {r.name}
+            <span className="font-normal text-ink-soft">{sizeNote(r.name, size)}</span>
           </span>
-          {r.similar_group && <span className="text-sm text-sea">Ima sličnih proizvoda</span>}
+          {r.min_price != null ? (
+            <span className="mt-1 flex items-end gap-2">
+              <PriceFigure amount={r.min_price} className="text-[1.9rem]" />
+              <span className="pb-1 text-sm leading-tight text-ink-soft">
+                {r.max_price > r.min_price && (
+                  <>
+                    do <span className="num">{formatEur(r.max_price)}</span>,{' '}
+                  </>
+                )}
+                {r.chains.length} {plural(r.chains.length, 'lanac', 'lanca', 'lanaca')}
+              </span>
+            </span>
+          ) : (
+            <span className="mt-1 text-sm text-ink-soft">Nema ga u vašem krugu</span>
+          )}
         </span>
       </Link>
-      <button
-        type="button"
-        onClick={() => onAdd({ key: r.key, name: r.name, size, group: r.similar_group ?? null, groupLabel: r.similar_group_label })}
-        aria-label={inList ? `Dodaj još jedan: ${r.name}. U košarici: ${inList.qty}` : `Dodaj u košaricu: ${r.name}`}
-        className="flex w-16 shrink-0 flex-col items-center justify-center border-l border-line text-sea hover:bg-sea-wash"
-      >
-        <span aria-hidden="true" className="text-2xl font-bold leading-none">+</span>
-        {inList && (
-          <span aria-hidden="true" className="num mt-0.5 rounded-full bg-tag px-1.5 text-xs font-bold text-ink">
-            {inList.qty}
-          </span>
-        )}
-      </button>
+      <AddButton
+        productKey={r.key}
+        name={r.name}
+        onAdd={() => onAdd({ key: r.key, name: r.name, size, group: r.similar_group ?? null, groupLabel: r.similar_group_label })}
+        className="mb-3"
+      />
     </li>
   )
 }

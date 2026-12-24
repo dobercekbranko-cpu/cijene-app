@@ -11,6 +11,9 @@ import type { Store } from '../api'
 // Free OpenStreetMap-based vector tiles, no key needed. Attribution comes with the style.
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 
+/** Shops listed under the map before "Prikaži još". */
+const SHOWN = 20
+
 /** A rough circle polygon for the search radius. */
 type CircleFeature = { type: 'Feature'; properties: Record<string, never>; geometry: { type: 'Polygon'; coordinates: [number, number][][] } }
 function circle(lat: number, lon: number, km: number, steps = 64): CircleFeature {
@@ -37,7 +40,8 @@ export default function MapPage() {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef<maplibregl.Marker[]>([])
-  const [mapError, setMapError] = useState(false)
+  const [mapError, setMapError] = useState<'offline' | 'device' | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const pickingRef = useRef(picking)
   pickingRef.current = picking
 
@@ -55,12 +59,12 @@ export default function MapPage() {
         cooperativeGestures: false,
       })
     } catch {
-      setMapError(true)
+      setMapError('device') // no WebGL: old phone, or graphics switched off in the browser
       return
     }
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     m.on('error', (e) => {
-      if (String((e as { error?: Error }).error?.message ?? '').match(/style|Failed to fetch/i)) setMapError(true)
+      if (String((e as { error?: Error }).error?.message ?? '').match(/style|Failed to fetch/i)) setMapError('offline')
     })
     m.on('click', (e) => {
       if (!pickingRef.current) return
@@ -117,7 +121,8 @@ export default function MapPage() {
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
         setActive(s.id)
-        document.getElementById(`store-${s.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        setShowAll(true)
+        setTimeout(() => document.getElementById(`store-${s.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50)
       })
       markers.current.push(new maplibregl.Marker({ element: el, anchor: 'bottom-left' }).setLngLat([s.lon, s.lat]).addTo(m))
     }
@@ -133,7 +138,7 @@ export default function MapPage() {
       </div>
 
       {picking && (
-        <div role="status" className="flex items-center justify-between gap-3 rounded-xl bg-tag px-4 py-2 font-semibold">
+        <div role="status" className="flex items-center justify-between gap-3 rounded-lg bg-sea px-4 py-2 font-semibold text-white">
           Dodirnite kartu na mjestu gdje kupujete.
           <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => setParams({}, { replace: true })}>
             Odustani
@@ -141,7 +146,7 @@ export default function MapPage() {
         </div>
       )}
 
-      <div className="relative overflow-hidden rounded-2xl border border-line bg-sea-wash">
+      <div className="relative -mx-4 overflow-hidden border-y border-line bg-sea-wash">
         <div
           ref={box}
           className={`h-[46vh] min-h-72 w-full ${picking ? 'cursor-crosshair' : ''}`}
@@ -150,7 +155,9 @@ export default function MapPage() {
         />
         {mapError && (
           <p className="absolute inset-x-3 bottom-10 rounded-lg bg-card p-3 text-sm shadow">
-            Karta se ne može učitati bez interneta. Popis trgovina ispod i dalje radi.
+            {mapError === 'offline'
+              ? 'Karta se trenutno ne može učitati. Provjerite internet; popis trgovina ispod radi i bez nje.'
+              : 'Ovaj preglednik ne može nacrtati kartu. Sve trgovine su na popisu ispod.'}
           </p>
         )}
       </div>
@@ -165,12 +172,12 @@ export default function MapPage() {
       {state.status === 'loading' && <Spinner label="Tražim trgovine…" />}
       {state.status === 'done' && (
         <section aria-labelledby="list-h">
-          <h2 id="list-h" className="mb-2 font-display text-xl font-bold">
+          <h2 id="list-h" className="mb-2 h-part">
             {stores.length} {plural(stores.length, 'trgovina', 'trgovine', 'trgovina')}, najbliže prve
           </h2>
           {stores.length === 0 && <p>Nema trgovina u ovom krugu. Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.</p>}
-          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-            {stores.map((s) => (
+          <ul className="band-list divide-y divide-line">
+            {(showAll ? stores : stores.slice(0, SHOWN)).map((s) => (
               <StoreItem key={s.id} s={s} active={active === s.id} onShow={() => {
                 setActive(s.id)
                 map.current?.flyTo({ center: [s.lon, s.lat], zoom: 15 })
@@ -178,7 +185,12 @@ export default function MapPage() {
               }} />
             ))}
           </ul>
-          <button type="button" onClick={() => navigate('/kosarica')} className="mt-4 min-h-12 w-full rounded-xl bg-sea font-semibold text-white hover:bg-sea-dark">
+          {!showAll && stores.length > SHOWN && (
+            <button type="button" onClick={() => setShowAll(true)} className="mt-3 min-h-12 w-full rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
+              Prikaži još {stores.length - SHOWN}
+            </button>
+          )}
+          <button type="button" onClick={() => navigate('/kosarica')} className="mt-4 min-h-12 w-full rounded-lg bg-sea font-semibold text-white hover:bg-sea-dark">
             Usporedi košaricu u ovim trgovinama
           </button>
         </section>

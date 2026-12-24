@@ -1,35 +1,55 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { formatAmount, formatDateLong, distanceFromYou } from '../lib/format'
+import { formatAmount, formatDateLong, formatEur, distanceFromYou } from '../lib/format'
 import type { Store } from '../api'
 import { chainColor } from '../lib/chains'
 
 export { chainColor }
 
-/** The yellow shelf tag: the one loud element, used only for the cheapest price. */
+/** Big euros, raised cents, as on a shop's label. Screen readers get the plain "1,29 €". */
+function Figure({ amount }: { amount: number }) {
+  const [euros, cents] = formatAmount(amount).split(',')
+  return (
+    <>
+      <span className="sr-only">{formatEur(amount)}</span>
+      <span aria-hidden="true" className="figure">
+        {euros}
+        <span className="small">
+          <span className="cents">{cents}</span>
+          <span className="cur">€</span>
+        </span>
+      </span>
+    </>
+  )
+}
+
+/** The yellow label: only for the cheapest price or a special offer. */
 export function ShelfTag({ amount, size = 'md', className = '' }: { amount: number; size?: 'sm' | 'md' | 'lg'; className?: string }) {
-  const fs = size === 'lg' ? 'text-[2.6rem]' : size === 'md' ? 'text-[1.6rem]' : 'text-[1.1rem]'
+  const fs = size === 'lg' ? 'text-[5.2rem]' : size === 'md' ? 'text-[2.9rem]' : 'text-[2.1rem]'
   return (
     <span className={`shelf-tag ${fs} ${className}`}>
-      {formatAmount(amount)}
-      <span className="cur">€</span>
+      <Figure amount={amount} />
     </span>
   )
 }
 
-/** A plain price for everything that is not the winner. */
-export function Price({ amount, className = '' }: { amount: number; className?: string }) {
+/** A price in a list that is not the winner: the same figures without the yellow label. */
+export function PriceFigure({ amount, className = 'text-[2.1rem]' }: { amount: number; className?: string }) {
   return (
-    <span className={`num font-display font-semibold ${className}`}>
-      {formatAmount(amount)}
-      <span className="text-[0.7em] font-medium"> €</span>
+    <span className={`inline-flex py-[0.2em] ${className}`}>
+      <Figure amount={amount} />
     </span>
   )
+}
+
+/** A price inside a sentence. */
+export function Price({ amount, className = '' }: { amount: number; className?: string }) {
+  return <span className={`num font-bold ${className}`}>{formatEur(amount)}</span>
 }
 
 export function ChainName({ code, name, className = '' }: { code: string; name: string; className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 font-semibold ${className}`}>
-      <span aria-hidden="true" className="inline-block size-2.5 rounded-sm" style={{ background: chainColor(code) }} />
+    <span className={`inline-flex items-center gap-1.5 font-bold ${className}`}>
+      <span aria-hidden="true" className="inline-block h-[0.9em] w-1.5 rounded-[1px]" style={{ background: chainColor(code) }} />
       {name}
     </span>
   )
@@ -88,7 +108,7 @@ export function PageTitle({ children, className = '' }: { children: ReactNode; c
     ref.current?.focus()
   }, [])
   return (
-    <h1 ref={ref} tabIndex={-1} className={`font-display text-[1.9rem] font-bold ${className}`}>
+    <h1 ref={ref} tabIndex={-1} className={`h-page ${className}`}>
       {children}
     </h1>
   )

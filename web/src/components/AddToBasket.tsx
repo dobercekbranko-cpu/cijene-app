@@ -52,7 +52,7 @@ function MatchDialog({ item, onChoose }: { item: Pending | null; onChoose: (m: M
     >
       {item && (
         <div className="flex flex-col gap-4 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-          <h2 id="match-h" className="font-display text-2xl font-bold">
+          <h2 id="match-h" className="h-part !text-[2.1rem]">
             Što stavljamo u košaricu?
           </h2>
           <p id="match-d" className="-mt-2 text-ink-soft">
@@ -61,7 +61,7 @@ function MatchDialog({ item, onChoose }: { item: Pending | null; onChoose: (m: M
           <button
             type="button"
             onClick={() => onChoose('exact')}
-            className="flex min-h-16 flex-col items-start justify-center rounded-xl border-2 border-ink px-4 py-3 text-left hover:bg-sea-wash"
+            className="flex min-h-16 flex-col items-start justify-center rounded-lg border-2 border-ink px-4 py-3 text-left hover:bg-sea-wash"
           >
             <span className="text-lg font-bold">Samo ovaj proizvod</span>
             <span className="text-sm text-ink-soft">Uspoređujemo samo trgovine koje imaju baš njega.</span>
@@ -69,7 +69,7 @@ function MatchDialog({ item, onChoose }: { item: Pending | null; onChoose: (m: M
           <button
             type="button"
             onClick={() => onChoose('similar')}
-            className="flex min-h-16 flex-col items-start justify-center rounded-xl border-2 border-sea bg-sea-wash px-4 py-3 text-left hover:bg-sea hover:text-white"
+            className="flex min-h-16 flex-col items-start justify-center rounded-lg border-2 border-sea bg-sea-wash px-4 py-3 text-left hover:bg-sea-wash/60"
           >
             <span className="text-lg font-bold">Bilo koji sličan</span>
             {item.groupLabel && <span className="font-semibold">{item.groupLabel}</span>}

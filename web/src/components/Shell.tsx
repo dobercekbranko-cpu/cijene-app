@@ -13,28 +13,28 @@ export function Shell({ children }: { children: ReactNode }) {
   const place = data?.settings.place
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
+    <div className="mx-auto flex min-h-dvh max-w-xl flex-col bg-paper sm:border-x sm:border-line">
       <a href="#sadrzaj" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-card focus:p-3">
         Preskoči na sadržaj
       </a>
 
-      <header className="sticky top-0 z-30 bg-ink pt-[env(safe-area-inset-top)] text-white">
+      <header className="sticky top-0 z-30 border-b border-line bg-card pt-[env(safe-area-inset-top)]">
         {api.isSample && (
           <p className="bg-tag px-4 py-1 text-center text-sm font-semibold text-ink">Primjer podataka: cijene su izmišljene</p>
         )}
-        <div className="flex items-center gap-3 px-4 py-2.5">
-          <span className="font-display text-xl font-extrabold tracking-tight" aria-hidden="true">
+        <div className="flex items-center gap-3 px-4 py-1.5">
+          <span className="shelf-tag font-display text-[1.7rem] font-extrabold leading-[0.8]" aria-hidden="true">
             cijene
           </span>
           <button
             type="button"
             onClick={() => setLocOpen(true)}
-            className="ml-auto flex min-h-11 max-w-[70%] items-center gap-2 rounded-full bg-white/10 py-1 pl-3 pr-4 text-left hover:bg-white/20"
+            className="-mr-2 ml-auto flex min-h-11 max-w-[72%] items-center gap-1.5 rounded-lg px-2 text-left hover:bg-sea-wash"
             aria-label={place ? `Lokacija: ${place.label}, krug ${data!.settings.radiusKm} km. Promijeni` : 'Odaberi lokaciju'}
           >
-            <PinIcon className="shrink-0 text-tag" />
-            <span className="truncate font-semibold">{place?.label ?? '…'}</span>
-            <span className="num shrink-0 text-white/75">· {data?.settings.radiusKm ?? 3} km</span>
+            <PinIcon className="shrink-0 text-sea" />
+            <span className="truncate font-bold underline decoration-sea decoration-2 underline-offset-4">{place?.label ?? '…'}</span>
+            <span className="num shrink-0 text-ink-soft">do {data?.settings.radiusKm ?? 3} km</span>
           </button>
         </div>
       </header>
@@ -45,10 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <footer className="px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-2 text-sm text-ink-soft">
         <p>
-          <strong className="font-semibold text-ink">Podaci: Cijene.dev</strong>
-        </p>
-        <p>
-          Cijene su iz službenih cjenika trgovina{meta && <> (zadnji od {formatDateLong(meta.latest_price_date)})</>}. Na blagajni može biti drukčije.
+          <strong className="font-semibold text-ink">Podaci: Cijene.dev.</strong> Cijene su iz službenih cjenika trgovina{meta && <> (zadnji od {formatDateLong(meta.latest_price_date)})</>}. Na blagajni može biti drukčije.
         </p>
         {api.isSample && <p className="font-semibold text-ink">Prikazan je primjer podataka, ne stvarne cijene.</p>}
       </footer>
@@ -57,8 +54,9 @@ export function Shell({ children }: { children: ReactNode }) {
         aria-label="Glavni izbornik"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
       >
-        <ul className="mx-auto grid max-w-xl grid-cols-4">
+        <ul className="mx-auto grid max-w-xl grid-cols-5">
           <Tab to="/" label="Traži" icon={<SearchIcon />} end />
+          <Tab to="/akcije" label="Akcije" icon={<OfferIcon />} />
           <Tab to="/kosarica" label="Košarica" icon={<BasketIcon />} badge={count} />
           <Tab to="/karta" label="Karta" icon={<MapIcon />} />
           <Tab to="/ja" label="Moji podaci" icon={<PersonIcon />} />
@@ -77,7 +75,7 @@ function Tab({ to, label, icon, badge, end }: { to: string; label: string; icon:
         to={to}
         end={end}
         className={({ isActive }) =>
-          `relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-[0.8rem] font-semibold ${
+          `relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-[0.78rem] font-semibold ${
             isActive ? 'text-sea' : 'text-ink-soft hover:text-ink'
           }`
         }
@@ -119,6 +117,12 @@ const BasketIcon = () => (
 const MapIcon = () => (
   <svg {...ic}>
     <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14" />
+  </svg>
+)
+const OfferIcon = () => (
+  <svg {...ic}>
+    <path d="M12.5 3.5H20V11l-8.7 8.7a1.8 1.8 0 0 1-2.6 0l-4.9-4.9a1.8 1.8 0 0 1 0-2.6z" />
+    <circle cx="16" cy="7.5" r="0.9" fill="currentColor" />
   </svg>
 )
 const PersonIcon = () => (

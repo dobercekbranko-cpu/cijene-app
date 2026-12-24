@@ -285,8 +285,10 @@ test("stores/near: Zagreb, 3 km, sorted by distance", async () => {
   for (const x of s) {
     assertStore(x);
     assert.ok(x.distance_km <= 3.0 + 1e-6, `${x.distance_km} km`);
-    assert.ok(x.distance_km >= prev);
-    prev = x.distance_km;
+    // Nearest first; stores known only by their town (no real distance) come after the others.
+    const rank = x.distance_km + (x.location_precision === "town" ? 1000 : 0);
+    assert.ok(rank >= prev);
+    prev = rank;
   }
   const byChain = {};
   for (const x of s) byChain[x.chain] = (byChain[x.chain] ?? 0) + 1;

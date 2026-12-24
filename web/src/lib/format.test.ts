@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distanceFromYou, formatDistance } from './format'
+import { distanceFromYou, formatDistance, formatSize, sizeNote } from './format'
 
 describe('distance wording', () => {
   it('gives a real distance for stores with a known address', () => {
@@ -11,5 +11,15 @@ describe('distance wording', () => {
     expect(formatDistance(0.02, 'town')).toBe('Udaljenost nepoznata')
     expect(formatDistance(0.02, 'town', false)).toBe('udaljenost nepoznata')
     expect(distanceFromYou(0.02, 'town')).toBe('Udaljenost nepoznata')
+  })
+})
+
+describe('pack sizes', () => {
+  it('writes them the Croatian way and leaves out what says nothing', () => {
+    expect(formatSize('1.5', 'l')).toBe('1,5 l')
+    expect(formatSize(null, 'kg')).toBe('po kg')
+    expect(formatSize(null, 'kom')).toBeNull()
+    expect(sizeNote('Mlijeko 1L', '1 l')).toBe('')
+    expect(sizeNote('Mlijeko', '1 l')).toBe(' (1 l)')
   })
 })

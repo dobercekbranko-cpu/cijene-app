@@ -82,11 +82,11 @@ export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: 
       className="m-0 mt-auto w-full max-w-none rounded-t-2xl bg-card p-0 text-ink shadow-2xl sm:m-auto sm:max-w-md sm:rounded-2xl"
     >
       <div className="flex flex-col gap-4 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-        <h2 id="scan-h" className="font-display text-2xl font-bold">
+        <h2 id="scan-h" className="h-part !text-[2.1rem]">
           Skeniraj barkod
         </h2>
         {(state === 'starting' || state === 'looking') && (
-          <video ref={video} muted playsInline aria-hidden="true" className="aspect-4/3 w-full rounded-xl bg-ink object-cover" />
+          <video ref={video} muted playsInline aria-hidden="true" className="aspect-4/3 w-full rounded-lg bg-ink object-cover" />
         )}
         <p role="status" className={state === 'refused' || state === 'failed' ? 'text-miss' : 'text-ink-soft'}>
           {state === 'starting' && 'Uključujem kameru…'}
@@ -95,7 +95,7 @@ export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: 
           {state === 'refused' && 'Pristup kameri je odbijen. Dopustite ga u postavkama preglednika ili upišite broj ispod barkoda u tražilicu.'}
           {state === 'failed' && 'Kamera se ne može uključiti. Upišite broj ispod barkoda u tražilicu.'}
         </p>
-        <button type="button" onClick={onClose} className="min-h-12 rounded-xl border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
+        <button type="button" onClick={onClose} className="min-h-12 rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
           Zatvori
         </button>
       </div>

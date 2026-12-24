@@ -3,7 +3,8 @@ import { useApp } from '../state/AppState'
 
 /**
  * The friendly warning that lists live only on this device.
- * "full" always shows (Moji podaci page). "compact" shows until the person closes it once.
+ * "full" is the whole explanation (Moji podaci page). "compact" stands under the basket's heading:
+ * the warning itself until the person has read it, then a short reminder.
  */
 export function LocalDataNotice({ variant = 'compact' }: { variant?: 'compact' | 'full' }) {
   const { data, storageError, markNoticeSeen } = useApp()
@@ -15,27 +16,34 @@ export function LocalDataNotice({ variant = 'compact' }: { variant?: 'compact' |
       </aside>
     )
   }
-  if (variant === 'compact' && data.settings.localDataNoticeSeenAt) return null
+  if (variant === 'compact') {
+    const seen = !!data.settings.localDataNoticeSeenAt
+    return (
+      <p className="mt-2 text-sm text-ink-soft">
+        {seen ? 'Spremljeno samo na ovom uređaju.' : 'Košarica je spremljena samo na ovom uređaju i nestaje ako obrišete podatke preglednika.'}{' '}
+        <Link to="/ja" className="font-semibold text-sea underline underline-offset-4">
+          Više o tome
+        </Link>
+        {!seen && (
+          <>
+            {' '}
+            <button type="button" onClick={markNoticeSeen} className="min-h-11 px-1 font-semibold text-sea underline underline-offset-4">
+              Razumijem
+            </button>
+          </>
+        )}
+      </p>
+    )
+  }
 
   return (
-    <aside aria-labelledby="notice-h" className="rounded-xl border border-sea/30 bg-sea-wash p-4">
-      <h2 id="notice-h" className="font-display text-lg font-bold">
+    <aside aria-labelledby="notice-h" className="band">
+      <h2 id="notice-h" className="h-part">
         Vaša košarica je samo na ovom uređaju
       </h2>
       <p className="mt-1">
-        Ne trebate račun. Popis i postavke spremamo u ovaj preglednik, pa ih nećete vidjeti na drugom uređaju, a nestat će ako obrišete podatke preglednika.
-        {variant === 'full' && ' Prijava Google računom, kojom ćete ih moći sačuvati, stiže uskoro.'}
+        Popis i postavke spremamo u ovaj preglednik, pa ih nećete vidjeti na drugom uređaju, a nestat će ako obrišete podatke preglednika.
       </p>
-      {variant === 'compact' && (
-        <div className="mt-2 flex flex-wrap gap-x-5">
-          <button type="button" onClick={markNoticeSeen} className="min-h-11 font-semibold text-sea underline underline-offset-4">
-            Razumijem
-          </button>
-          <Link to="/ja" className="flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
-            Više o tome
-          </Link>
-        </div>
-      )}
     </aside>
   )
 }

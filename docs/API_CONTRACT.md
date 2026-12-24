@@ -16,7 +16,7 @@ These replace the matching parts of v1 below.
   `{ "key": "p:123", "qty": 2, "match": "similar", "used": { "key": "p:456", "name": "...",
   "quantity": "10", "unit": "kom", "substitute": true }, "effective_price": 2.19, "line_total": 4.38 }`.
   An exact item, or a similar item whose product has no group, behaves as exact.
-- **Basket request** also takes optional `max_stores` (default 30). A key that does not exist is listed
+- **Basket request** also takes optional `max_stores` (default 30); the best store of every chain is always among them. A key that does not exist is listed
   as missing in every store instead of an error.
 - **stores/near** also takes optional `chains=konzum,spar`.
 - **products/{key}/prices** returns optional `similar`: a short list of similar products (labelled in the

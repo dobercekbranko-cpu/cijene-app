@@ -41,9 +41,17 @@ const open = (path: string) => {
 const slow = { timeout: 4000 }
 
 describe('special offers', () => {
+  it('stands on the first screen, each with its price and shop', async () => {
+    open('/')
+    const section = (await screen.findByRole('heading', { name: 'Na akciji u blizini' }, slow)).closest('section')!
+    await waitFor(() => expect(within(section).getAllByRole('listitem').length).toBeGreaterThan(3), slow)
+    const first = within(section).getAllByRole('listitem')[0]
+    expect(within(first).getByRole('link').textContent).toMatch(/\d+,\d\d.€.*prije \d+,\d\d.€/)
+  })
+
   it('is reached from the first screen and lists offers with old and new price', async () => {
     const user = open('/')
-    await user.click(await screen.findByRole('link', { name: /Akcije u trgovinama u blizini/ }, slow))
+    await user.click(await screen.findByRole('link', { name: 'Sve akcije' }, slow))
     expect(await screen.findByRole('heading', { level: 1, name: 'Akcije u blizini' }, slow)).toBeTruthy()
     await screen.findByRole('heading', { name: /proizvoda? na akciji/ }, slow)
     const rows = screen.getAllByRole('listitem').filter((r) => /% niže/.test(r.textContent ?? ''))
@@ -56,6 +64,19 @@ describe('special offers', () => {
       expect(left.length).toBeGreaterThan(0)
       expect(left.every((r) => /Lidl/.test(r.textContent ?? ''))).toBe(true)
     }, slow)
+  })
+})
+
+describe('a product', () => {
+  it('shows one row per chain and price, and the other shops when asked', async () => {
+    const user = open('/proizvod/p:101')
+    const list = (await screen.findByRole('heading', { name: /^Cijene u \d+/ }, slow)).closest('section')!
+    const more = within(list).getAllByRole('button', { name: /^Još \d+ trgovin.*ista cijena/ })[0]
+    const before = within(list).getAllByRole('listitem').length
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await user.click(more)
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(before)
   })
 })
 

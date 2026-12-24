@@ -17,8 +17,8 @@ export default function Me() {
 
       <LocalDataNotice variant="full" />
 
-      <section aria-labelledby="acc-h" className="rounded-2xl border border-line bg-card p-5">
-        <h2 id="acc-h" className="font-display text-xl font-bold">
+      <section aria-labelledby="acc-h" className="band">
+        <h2 id="acc-h" className="h-part">
           Račun nije potreban
         </h2>
         <p className="mt-1">
@@ -28,7 +28,7 @@ export default function Me() {
           type="button"
           disabled
           aria-describedby="acc-soon"
-          className="mt-4 flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border-2 border-line bg-paper font-semibold text-ink-soft"
+          className="mt-4 flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border-2 border-line bg-paper font-semibold text-ink-soft"
         >
           <GoogleG />
           Prijava Google računom
@@ -38,8 +38,8 @@ export default function Me() {
         </p>
       </section>
 
-      <section aria-labelledby="app-h" className="rounded-2xl border border-line bg-card p-5">
-        <h2 id="app-h" className="font-display text-xl font-bold">
+      <section aria-labelledby="app-h" className="band">
+        <h2 id="app-h" className="h-part">
           Aplikacija na početnom zaslonu
         </h2>
         {installState === 'installed' ? (
@@ -47,7 +47,7 @@ export default function Me() {
         ) : installState === 'available' ? (
           <>
             <p className="mt-1">Dodajte Cijene na početni zaslon. Radi i bez interneta s cijenama koje ste već otvorili.</p>
-            <button type="button" onClick={install} className="mt-3 min-h-12 w-full rounded-xl bg-sea font-semibold text-white hover:bg-sea-dark">
+            <button type="button" onClick={install} className="mt-3 min-h-12 w-full rounded-lg bg-sea font-semibold text-white hover:bg-sea-dark">
               Instaliraj aplikaciju
             </button>
           </>
@@ -58,8 +58,8 @@ export default function Me() {
         )}
       </section>
 
-      <section aria-labelledby="data-h" className="rounded-2xl border border-line bg-card p-5">
-        <h2 id="data-h" className="font-display text-xl font-bold">
+      <section aria-labelledby="data-h" className="band">
+        <h2 id="data-h" className="h-part">
           Odakle su cijene
         </h2>
         <p className="mt-1">
@@ -95,8 +95,8 @@ export default function Me() {
         <p className="mt-1 text-sm text-ink-soft">Nema plaćenih oglasa ni sponzoriranih mjesta. Ako ih ikad bude, bit će jasno označeni.</p>
       </section>
 
-      <section aria-labelledby="del-h" className="rounded-2xl border border-line bg-card p-5">
-        <h2 id="del-h" className="font-display text-xl font-bold">
+      <section aria-labelledby="del-h" className="band">
+        <h2 id="del-h" className="h-part">
           Obriši podatke s ovog uređaja
         </h2>
         <p className="mt-1">Briše košaricu, odabranu lokaciju i udaljenost. Ne može se vratiti.</p>
@@ -106,7 +106,7 @@ export default function Me() {
           </p>
         )}
         {!confirm ? (
-          <button type="button" onClick={() => (setConfirm(true), setDeleted(false))} className="mt-3 min-h-12 rounded-xl border-2 border-miss px-5 font-semibold text-miss">
+          <button type="button" onClick={() => (setConfirm(true), setDeleted(false))} className="mt-3 min-h-12 rounded-lg border-2 border-miss px-5 font-semibold text-miss">
             Obriši podatke
           </button>
         ) : (
@@ -118,7 +118,7 @@ export default function Me() {
                 setConfirm(false)
                 setDeleted(true)
               }}
-              className="min-h-12 rounded-xl bg-miss px-5 font-semibold text-white"
+              className="min-h-12 rounded-lg bg-miss px-5 font-semibold text-white"
             >
               Da, obriši sve
             </button>

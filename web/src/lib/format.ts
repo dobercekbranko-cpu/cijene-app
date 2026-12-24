@@ -43,11 +43,17 @@ export function formatDateShort(iso: string): string {
   return `${d}. ${m}.`
 }
 
-/** "1 l", "500 g", "10 kom" */
+/** "1 l", "500 g", "10 kom", or "po kg" for weighed goods (no quantity, unit kg). */
 export function formatSize(quantity: string | null, unit: string | null): string | null {
-  if (!quantity && !unit) return null
-  const q = quantity ? quantity.replace('.', ',') : ''
-  return [q, unit].filter(Boolean).join(' ')
+  if (!quantity) return unit === 'kg' ? 'po kg' : null
+  return [quantity.replace('.', ','), unit].filter(Boolean).join(' ')
+}
+
+/** " (650 g)" unless the name already says the pack size. */
+export function sizeNote(name: string, size: string | null): string {
+  if (!size) return ''
+  const squash = (t: string) => t.toLowerCase().replace(/\s+/g, '')
+  return squash(name).includes(squash(size)) ? '' : ` (${size})`
 }
 
 /** Croatian plural for counts: 1 artikl, 2 artikla, 5 artikala. */

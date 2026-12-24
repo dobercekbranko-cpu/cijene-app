@@ -14,6 +14,7 @@
 //   price unless the store has an exception), only for the products asked for.
 // * Numbers are cast to float8 and dates to text, so the driver returns plain JSON values.
 
+import { niceSize, parseSize, tidyBrand, tidyLabel, tidyName, tidyPlace, type Size } from "./tidy";
 import type { Sql } from "./db";
 import type { BasketItem, Place, ProductKey } from "./validate";
 
@@ -125,8 +126,8 @@ function storeOut(r: any): StoreOut {
     chain: r.chain_code,
     chain_name: r.chain_name,
     type: r.type || null,
-    address: r.address || null,
-    city: r.city || null,
+    address: tidyPlace(r.address || null),
+    city: tidyPlace(r.city || null),
     lat: Math.round(r.lat * 1e6) / 1e6,
     lon: Math.round(r.lon * 1e6) / 1e6,
     distance_km: round2(r.distance_km),
@@ -141,7 +142,7 @@ function storeOut(r: any): StoreOut {
 function productSelect(sql: Sql) {
   return sql`p.id AS pid, p.name AS p_name, p.brand AS p_brand, p.gtin AS p_gtin,
              p.similar_group_id AS p_group, sg.label AS p_group_label, p.sold_by_weight AS p_per_kg,
-             p.size_unit AS p_size_unit, pq.quantity AS p_quantity, pq.unit AS p_unit,
+             p.size_amount::float8 AS p_size_amount, p.size_unit AS p_size_unit, pq.quantity AS p_quantity, pq.unit AS p_unit,
              img.image_url, img.thumb_url, img.source AS image_source, img.licence AS image_licence,
              img.source_page AS image_page`;
 }
@@ -160,7 +161,7 @@ function imageCredit(r: any): string | null {
   if (!r.image_url) return null;
   const src: string = r.image_source ?? "";
   const name = SOURCE_NAMES[src] ?? (src.startsWith("retailer:") ? src.slice(9).replace(/^./, (c) => c.toUpperCase()) : src);
-  return `Foto: ${name}${r.image_licence ? ` (${r.image_licence})` : ""}`;
+  return `${name}${r.image_licence ? ` (${r.image_licence})` : ""}`;
 }
 
 export function unitPricePer(perKg: boolean | null, sizeUnit: string | null): "kg" | "l" | "kom" | null {
@@ -170,20 +171,25 @@ export function unitPricePer(perKg: boolean | null, sizeUnit: string | null): "k
   return null;
 }
 
+/** Pack size: from the matched product when known, else from what the chain wrote. Weighed goods: "kg". */
+function sizeOut(perKg: boolean | null, amount: number | null, unit: string | null, rawQuantity: string | null, rawUnit: string | null): Size {
+  if (perKg) return { quantity: null, unit: "kg" };
+  return niceSize(amount, unit) ?? parseSize(rawQuantity, rawUnit);
+}
+
 function productOut(r: any) {
   return {
     key: `p:${r.pid}`,
     ean: r.p_gtin ?? null,
-    name: r.p_name,
-    brand: r.p_brand || null,
-    quantity: r.p_quantity || null,
-    unit: r.p_unit || null,
+    name: tidyName(r.p_name, r.p_brand),
+    brand: tidyBrand(r.p_brand),
+    ...sizeOut(r.p_per_kg, r.p_size_amount, r.p_size_unit, r.p_quantity, r.p_unit),
     image_url: r.image_url ?? null,
     thumb_url: r.thumb_url ?? null,
     image_credit: imageCredit(r),
     image_source_page: r.image_url ? r.image_page ?? null : null,
     similar_group: r.p_group ? `g:${r.p_group}` : null,
-    similar_group_label: r.p_group_label ?? null,
+    similar_group_label: tidyLabel(r.p_group_label ?? null, r.p_name),
     per_kg: !!r.p_per_kg,
     unit_price_per: unitPricePer(r.p_per_kg, r.p_size_unit),
   };
@@ -216,7 +222,7 @@ export async function resolve(sql: Sql, keys: ProductKey[]): Promise<Resolved[]>
     LEFT JOIN products p ON p.id = x.pid
     LEFT JOIN similar_groups sg ON sg.id = CASE WHEN r.kind = 'g' THEN r.val::int END
     ORDER BY r.i`;
-  return rows.map((r: any) => ({ key: keys[r.i], pid: r.pid ?? null, gid: r.gid ?? null, name: r.name ?? null }));
+  return rows.map((r: any) => ({ key: keys[r.i], pid: r.pid ?? null, gid: r.gid ?? null, name: keys[r.i].kind === "g" ? tidyLabel(r.name ?? null) : tidyName(r.name ?? null) }));
 }
 
 export async function product(sql: Sql, pid: number) {
@@ -452,10 +458,9 @@ export async function search(sql: Sql, words: string[], chains: string[] | null,
           : {
               key: `item:${-r.k}`,
               ean: null,
-              name: r.hit_name,
-              brand: r.hit_brand || null,
-              quantity: r.hit_quantity || null,
-              unit: r.hit_unit || null,
+              name: tidyName(r.hit_name, r.hit_brand),
+              brand: tidyBrand(r.hit_brand),
+              ...parseSize(r.hit_quantity, r.hit_unit),
               image_url: null,
               thumb_url: null,
               image_credit: null,
@@ -477,7 +482,8 @@ export async function storesNear(sql: Sql, p: Place, chains: string[] | null = n
     WITH ${nearCte(sql, p, chains)}
     SELECT n.*, c.name AS chain_name
     FROM near n JOIN chains c ON c.code = n.chain_code
-    ORDER BY n.distance_km, n.id`;
+    -- A store known only by its town has no real distance: after the others.
+    ORDER BY (n.location_precision = 'town'), n.distance_km, n.id`;
   return rows.map(storeOut);
 }
 
@@ -503,11 +509,9 @@ export async function places(sql: Sql, q: string) {
     WHERE f LIKE ${"%" + esc + "%"} OR zip_match
     ORDER BY (f LIKE ${esc + "%"}) DESC, stores DESC, f
     LIMIT 10`;
-  const nice = (s: string) =>
-    s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : s;
   return {
     places: rows.map((r: any) => ({
-      name: nice(r.name),
+      name: tidyPlace(r.name),
       zipcode: r.zipcode || null,
       lat: Math.round(r.lat * 1e5) / 1e5,
       lon: Math.round(r.lon * 1e5) / 1e5,
@@ -559,6 +563,7 @@ export async function productPrices(sql: Sql, pid: number, p: Place) {
     (a, b) =>
       Number(b.available) - Number(a.available) ||
       a.effective_price - b.effective_price ||
+      Number(a.store.location_precision === "town") - Number(b.store.location_precision === "town") ||
       a.store.distance_km - b.store.distance_km ||
       a.store.id - b.store.id,
   );
@@ -632,19 +637,19 @@ export async function basket(sql: Sql, items: BasketItem[], p: Place, maxStores:
       ),
       cand AS (
         SELECT r.k, r.pid AS req_pid, false AS is_similar, ci.id AS item_id, ci.chain_code, ci.quantity, ci.unit,
-               pp.id AS product_id, pp.name, pp.sold_by_weight, pp.size_amount, pp.size_unit
+               pp.id AS product_id, pp.name, pp.brand, pp.sold_by_weight, pp.size_amount, pp.size_unit
         FROM req r JOIN products pp ON pp.id = r.pid JOIN chain_items ci ON ci.product_id = pp.id
         WHERE r.gid IS NULL
         UNION ALL
         SELECT r.k, r.pid, true, ci.id, ci.chain_code, ci.quantity, ci.unit,
-               pp.id, pp.name, pp.sold_by_weight, pp.size_amount, pp.size_unit
+               pp.id, pp.name, pp.brand, pp.sold_by_weight, pp.size_amount, pp.size_unit
         FROM req r JOIN products pp ON pp.similar_group_id = r.gid JOIN chain_items ci ON ci.product_id = pp.id
         WHERE r.gid IS NOT NULL
       ),
       ${nearCte(sql, p)}, ${pricedCtes(sql)},
       opts AS (
-        SELECT c.k, c.is_similar, c.req_pid, pr.store_id, c.product_id, c.name, c.quantity, c.unit,
-               c.sold_by_weight, c.size_unit,
+        SELECT c.k, c.is_similar, c.req_pid, pr.store_id, c.product_id, c.name, c.brand, c.quantity, c.unit,
+               c.sold_by_weight, c.size_amount::float8 AS size_amount, c.size_unit,
                coalesce(pr.special_price, pr.price)::float8 AS eff, ${perUnit(sql)} AS per_unit
         FROM cand c JOIN priced pr ON pr.item_id = c.item_id
         WHERE pr.available
@@ -687,9 +692,8 @@ export async function basket(sql: Sql, items: BasketItem[], p: Place, maxStores:
           ? {
               used: {
                 key: `p:${r.product_id}`,
-                name: r.name,
-                quantity: r.quantity || null,
-                unit: r.unit || null,
+                name: tidyName(r.name, r.brand),
+                ...sizeOut(r.sold_by_weight, r.size_amount, r.size_unit, r.quantity, r.unit),
                 substitute: r.product_id !== resolved[k].pid,
               },
             }
@@ -715,7 +719,23 @@ export async function basket(sql: Sql, items: BasketItem[], p: Place, maxStores:
       a.store.distance_km - b.store.distance_km ||
       a.store.id - b.store.id,
   );
-  return { stores: out.slice(0, maxStores), stores_compared: out.length };
+  return { stores: keepEveryChain(out, maxStores), stores_compared: out.length };
+}
+
+/** The first `max` of a ranked list, but with the best store of every chain in it: a chain with
+ *  sixty cheap shops must not push the others out of the comparison. The order stays. */
+export function keepEveryChain<T extends { store: { chain: string } }>(ranked: T[], max: number): T[] {
+  if (ranked.length <= max) return ranked;
+  const seen = new Set<string>();
+  const first = new Set<number>();
+  ranked.forEach((r, i) => {
+    if (first.size < max && !seen.has(r.store.chain)) {
+      seen.add(r.store.chain);
+      first.add(i);
+    }
+  });
+  for (let i = 0; i < ranked.length && first.size < max; i++) first.add(i);
+  return ranked.filter((_, i) => first.has(i));
 }
 
 // ---------------------------------------------------------------- special offers nearby

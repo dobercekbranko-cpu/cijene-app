@@ -18,8 +18,8 @@ export function SplitCard({ baskets, names }: { baskets: StoreBasket[]; names: M
   if (!free) return null
 
   return (
-    <section aria-labelledby={`${id}-h`} aria-live="off" className="rounded-2xl border border-line bg-card p-4">
-      <h2 id={`${id}-h`} className="font-display text-xl font-bold">
+    <section aria-labelledby={`${id}-h`} aria-live="off" className="band">
+      <h2 id={`${id}-h`} className="h-part">
         {free.saving === null ? 'Sve možete kupiti u dvije trgovine' : 'Isplati li se ići u dvije trgovine?'}
       </h2>
       {plan ? (
@@ -64,7 +64,7 @@ export function SplitCard({ baskets, names }: { baskets: StoreBasket[]; names: M
           id={`${id}-t`}
           value={rate}
           onChange={(e) => setTimeValue(Number(e.target.value))}
-          className="min-h-11 rounded-xl border border-line bg-card px-3 font-normal"
+          className="min-h-12 grow rounded-lg border-2 border-ink bg-card px-3 font-normal"
         >
           {TIME_VALUES.map((v) => (
             <option key={v} value={v}>

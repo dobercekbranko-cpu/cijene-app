@@ -1,31 +1,31 @@
-@import '@fontsource-variable/bricolage-grotesque';
-@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/sofia-sans';
+@import '@fontsource-variable/sofia-sans-extra-condensed';
 @import 'tailwindcss';
 
 /*
   Cijene design tokens.
-  Idea: the shop shelf. Quiet cool paper and Adriatic ink everywhere, and one
-  loud thing: the yellow shelf tag that marks the cheapest price.
+  Idea: the shop shelf. Products stand on a metal shelf edge, and the price hangs on it.
+  A white label is a price; the yellow label is the cheapest one or a special offer.
+  Yellow is used for nothing else, so it can be found at a glance.
 */
 @theme {
-  --color-paper: #f5f7f6;
+  --color-paper: #eff3f4;
   --color-card: #ffffff;
   --color-ink: #102a43;
   --color-ink-soft: #4a5d70;
-  --color-line: #d3dce3;
+  --color-line: #d5dee3;
   --color-sea: #0a6c80;
   --color-sea-dark: #07505f;
   --color-sea-wash: #e3f1f3;
   --color-tag: #ffd23f;
-  --color-tag-deep: #f2b705;
+  --color-tag-deep: #efb300;
   --color-miss: #b42318;
   --color-miss-wash: #fdecea;
   --color-ok: #1e7a4c;
 
-  --font-display: 'Bricolage Grotesque Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-sans: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
-
-  --radius-tag: 0.35rem;
+  --font-sans: 'Sofia Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  /* Shelf labels everywhere in Europe are set in narrow, heavy figures. Headings share the voice. */
+  --font-display: 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', 'Roboto Condensed', system-ui, sans-serif;
 }
 
 :root {
@@ -43,22 +43,32 @@ body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  line-height: 1.5;
+  line-height: 1.45;
   text-rendering: optimizeLegibility;
 }
 
 h1,
 h2,
 h3 {
-  font-family: var(--font-display);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
   text-wrap: balance;
+}
+
+/* Page heading, section heading. */
+.h-page {
+  font-family: var(--font-display);
+  font-size: 2.7rem;
+  font-weight: 800;
+  line-height: 0.95;
+}
+.h-part {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 750;
+  line-height: 1;
 }
 
 .num {
   font-variant-numeric: tabular-nums;
-  font-feature-settings: 'tnum' 1;
 }
 
 /* Visible keyboard focus everywhere. */
@@ -73,36 +83,86 @@ h1[tabindex='-1']:focus {
   outline: none;
 }
 
-/* The shelf tag: a price label with a punched hole, like the ones on shop shelves. */
-.shelf-tag {
-  position: relative;
+/* A price as shops print it: big euros, small raised cents, the currency under them. */
+.figure {
   display: inline-flex;
-  align-items: baseline;
-  gap: 0.15em;
+  align-items: flex-start;
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+.figure .small {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-left: 0.07em;
+}
+.figure .cents {
+  font-size: 0.52em;
+  line-height: 0.82;
+}
+.figure .cur {
+  margin-top: 0.12em;
+  font-family: var(--font-sans);
+  font-size: 0.26em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The label that hangs on the shelf edge. */
+.shelf-tag {
+  display: inline-flex;
   background: var(--color-tag);
   color: var(--color-ink);
-  border-radius: var(--radius-tag);
-  padding: 0.18em 0.45em 0.12em 0.95em;
-  font-family: var(--font-display);
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-  box-shadow: inset 0 -0.12em 0 var(--color-tag-deep);
+  border-radius: 3px;
+  padding: 0.2em 0.24em 0.18em;
+  box-shadow:
+    inset 0 -0.07em 0 var(--color-tag-deep),
+    0 1px 2px rgb(16 42 67 / 0.3);
 }
-.shelf-tag::before {
-  content: '';
-  position: absolute;
-  left: 0.32em;
-  top: 50%;
-  width: 0.28em;
-  height: 0.28em;
-  margin-top: -0.14em;
-  border-radius: 50%;
-  background: var(--color-paper);
-  box-shadow: inset 0 0 0 0.04em rgb(16 42 67 / 0.35);
+
+/* The metal shelf edge itself. */
+.rail {
+  height: 0.7rem;
+  background: linear-gradient(#f4f8f9, #ccd7dc 22%, #b4c3ca 72%, #8b9da7);
 }
-.shelf-tag .cur {
-  font-size: 0.55em;
-  font-weight: 650;
+/* Rows that stand on a shelf of their own. */
+.on-shelf {
+  background: linear-gradient(#e9eff1, #c3cfd5 45%, #98a9b2) bottom / 100% 5px no-repeat, var(--color-card);
+  padding-bottom: 5px;
+}
+
+/* A white strip from edge to edge of the phone. */
+.band {
+  margin-inline: -1rem;
+  padding: 1.1rem 1rem;
+  background: var(--color-card);
+  border-block: 1px solid var(--color-line);
+}
+.band-list {
+  margin-inline: -1rem;
+  background: var(--color-card);
+  border-block: 1px solid var(--color-line);
+}
+
+/* Offers side by side on one long shelf. */
+.shelf {
+  display: flex;
+  margin-inline: -1rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 1rem;
+  scrollbar-width: none;
+  background: var(--color-card);
+  border-block: 1px solid var(--color-line);
+}
+.shelf::-webkit-scrollbar {
+  display: none;
+}
+.shelf > li {
+  flex: 0 0 9.4rem;
+  scroll-snap-align: start;
 }
 
 /* Approximate store location marker on the map. */
@@ -144,6 +204,10 @@ dialog::backdrop {
 input[type='range'] {
   accent-color: var(--color-sea);
 }
+input[type='search']::-webkit-search-cancel-button {
+  height: 1.4rem;
+  width: 1.4rem;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -155,10 +219,10 @@ input[type='range'] {
   }
 }
 
-/* The one orchestrated moment: the winning tag drops onto the shelf. */
+/* The one orchestrated moment: the winning label is clipped onto the shelf. */
 @keyframes tag-drop {
   0% {
-    transform: translateY(-8px) rotate(-4deg);
+    transform: translateY(-10px) rotate(-4deg);
     opacity: 0;
   }
   70% {
@@ -171,5 +235,5 @@ input[type='range'] {
 }
 .tag-drop {
   animation: tag-drop 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  transform-origin: 10% 50%;
+  transform-origin: 10% 0;
 }

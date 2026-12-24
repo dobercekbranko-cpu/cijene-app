@@ -29,7 +29,7 @@ export function ShareButton({ items }: { items: ListItem[] }) {
 
   return (
     <div>
-      <button type="button" onClick={share} className="min-h-12 w-full rounded-xl border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
+      <button type="button" onClick={share} className="min-h-12 w-full rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
         Podijeli popis
       </button>
       <p role="status" className={message ? 'mt-1 text-sm text-ink-soft' : 'sr-only'}>

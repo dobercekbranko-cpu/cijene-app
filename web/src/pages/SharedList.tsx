@@ -39,7 +39,7 @@ export default function SharedListPage() {
           {items.length} {plural(items.length, 'proizvod', 'proizvoda', 'proizvoda')}. Cijene ćemo izračunati za trgovine u vašoj blizini.
         </p>
       </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+      <ul className="band-list divide-y divide-line">
         {items.map((i) => (
           <li key={i.key} className="flex justify-between gap-3 px-4 py-2.5">
             <span className="font-medium">
@@ -52,7 +52,7 @@ export default function SharedListPage() {
       </ul>
       {mine.length > 0 && (
         <>
-          <button type="button" onClick={() => use(merged)} className="min-h-12 rounded-xl bg-sea px-5 font-semibold text-white hover:bg-sea-dark">
+          <button type="button" onClick={() => use(merged)} className="min-h-12 rounded-lg bg-sea px-5 font-semibold text-white hover:bg-sea-dark">
             Dodaj u moju košaricu
           </button>
           {left > 0 && <p className="-mt-2 text-sm text-ink-soft">Košarica prima najviše 50 proizvoda, pa ih {left} neće stati.</p>}
@@ -61,7 +61,7 @@ export default function SharedListPage() {
       <button
         type="button"
         onClick={() => use(items)}
-        className={mine.length ? 'min-h-12 rounded-xl border-2 border-miss px-5 font-semibold text-miss' : 'min-h-12 rounded-xl bg-sea px-5 font-semibold text-white hover:bg-sea-dark'}
+        className={mine.length ? 'min-h-12 rounded-lg border-2 border-miss px-5 font-semibold text-miss' : 'min-h-12 rounded-lg bg-sea px-5 font-semibold text-white hover:bg-sea-dark'}
       >
         {mine.length ? `Zamijeni moju košaricu (obriši ${mine.length} ${plural(mine.length, 'proizvod', 'proizvoda', 'proizvoda')})` : 'Stavi u moju košaricu'}
       </button>

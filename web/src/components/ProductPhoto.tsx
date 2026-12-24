@@ -1,59 +1,51 @@
 import { useState } from 'react'
+import { Pack } from './Pack'
+
+interface Pictured {
+  name: string
+  brand: string | null
+  unit: string | null
+  image_url: string | null
+  thumb_url?: string | null
+  /** Must be shown next to a large photo, e.g. "Open Food Facts (CC BY-SA)". */
+  image_credit?: string | null
+  /** Page the photo came from; the credit links there. */
+  image_source_page?: string | null
+}
 
 /**
- * A product photo with its required credit (e.g. "Open Food Facts, CC BY-SA").
- * Shows nothing when there is no photo or it fails to load. The photo is decorative
- * for screen readers (the product name is always next to it); the credit is read out.
+ * The product standing on a shelf: its photo, or a drawn pack when there is none or it fails to
+ * load. Always decorative for screen readers, because the name stands beside it.
  */
-export function ProductPhoto({
-  src,
-  credit,
-  sourcePage,
-  size = 'lg',
-  className = '',
-}: {
-  src: string | null | undefined
-  credit: string | null | undefined
-  /** Where the photo came from; the credit links there. */
-  sourcePage?: string | null
-  size?: 'sm' | 'lg'
-  className?: string
-}) {
+export function ProductPicture({ p, className = 'h-16 w-14', large = false }: { p: Pictured; className?: string; large?: boolean }) {
   const [failed, setFailed] = useState(false)
-  if (!src || failed) return null
-  if (size === 'sm') {
-    return (
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className={`size-14 shrink-0 rounded-lg border border-line bg-card object-contain ${className}`}
-      />
-    )
-  }
+  const src = large ? p.image_url : (p.thumb_url ?? p.image_url)
+  if (!src || failed) return <Pack name={p.name} brand={p.brand} unit={p.unit} className={`shrink-0 ${className}`} />
   return (
-    <figure className={`flex items-end gap-3 ${className}`}>
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className="size-28 shrink-0 rounded-xl border border-line bg-card object-contain"
-      />
-      {credit && (
-        <figcaption className="pb-1 text-xs text-ink-soft">
-          Fotografija:{' '}
-          {sourcePage ? (
-            <a href={sourcePage} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-              {credit}
-              <span className="sr-only"> (otvara se u novom prozoru)</span>
-            </a>
-          ) : (
-            credit
-          )}
-        </figcaption>
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`shrink-0 object-contain object-bottom mix-blend-multiply ${className}`}
+    />
+  )
+}
+
+/** "Fotografija: Open Food Facts (CC BY-SA)", linked to where the photo came from. */
+export function PhotoCredit({ p, className = '' }: { p: Pictured; className?: string }) {
+  if (!p.image_url || !p.image_credit) return null
+  return (
+    <p className={`text-xs text-ink-soft ${className}`}>
+      Fotografija:{' '}
+      {p.image_source_page ? (
+        <a href={p.image_source_page} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+          {p.image_credit}
+          <span className="sr-only"> (otvara se u novom prozoru)</span>
+        </a>
+      ) : (
+        p.image_credit
       )}
-    </figure>
+    </p>
   )
 }

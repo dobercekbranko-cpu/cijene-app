@@ -59,7 +59,7 @@ jobs:
           cd api && npm ci
 
       - name: Type check
-        run: cd api && npx tsc -p .
+        run: cd api && npx tsc -p . && node --test test/tidy.test.mjs
 
       - name: Download two archive days
         run: |

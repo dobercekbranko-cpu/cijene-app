@@ -21,19 +21,19 @@ export function HistoryChart({ productKey }: { productKey: string }) {
   const state = useAsync((s) => api.history(productKey, days, s), [productKey, days])
 
   return (
-    <section aria-labelledby="hist-h" className="rounded-2xl border border-line bg-card p-4">
-      <h2 id="hist-h" className="font-display text-xl font-bold">
+    <section aria-labelledby="hist-h" className="band">
+      <h2 id="hist-h" className="h-part">
         Kretanje cijene
       </h2>
-      <p className="text-sm text-ink-soft">Približno: najniža cijena u svakom lancu, po danu.</p>
+      <p className="mt-1 text-sm text-ink-soft">Približno: najniža cijena u svakom lancu, po danu.</p>
 
       <fieldset className="mt-3">
         <legend className="sr-only">Razdoblje</legend>
-        <div className="grid grid-cols-3 rounded-xl bg-paper p-1">
+        <div className="grid grid-cols-3 rounded-lg border-2 border-ink">
           {RANGES.map((r) => (
             <label
               key={r.days}
-              className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg font-semibold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-sea ${
+              className={`flex min-h-11 cursor-pointer items-center justify-center font-semibold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-sea ${
                 days === r.days ? 'bg-ink text-white' : 'text-ink-soft'
               }`}
             >
