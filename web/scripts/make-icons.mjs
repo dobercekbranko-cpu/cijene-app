@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 
 const INK = [16, 42, 67]
 const TAG = [255, 210, 63]
-const TAG_DEEP = [242, 183, 5]
+const TAG_DEEP = [239, 179, 0]
 
 function crc32(buf) {
   let c, crc = 0xffffffff
@@ -41,24 +41,21 @@ const roundRect = (x, y, cx, cy, hw, hh, r) => {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
 }
 
-/** Colour of one point. scale shrinks the tag for maskable icons; rounded gives the background rounded corners. */
+/** Colour of one point: the same drawing as the Android icon (android-res/drawable), in its units:
+ *  the yellow shelf label with a euro sign. scale shrinks it; rounded gives the background round corners. */
 function shade(x, y, { scale, rounded }) {
   if (rounded && roundRect(x, y, 0.5, 0.5, 0.5, 0.5, 0.2) > 0) return null
-  // Rotate around the centre by -12 degrees, then scale.
-  const a = (12 * Math.PI) / 180
-  const dx = (x - 0.5) / scale, dy = (y - 0.5) / scale
-  const u = 0.5 + dx * Math.cos(a) - dy * Math.sin(a)
-  const v = 0.5 + dx * Math.sin(a) + dy * Math.cos(a)
-  const inTag = roundRect(u, v, 0.5, 0.52, 0.36, 0.2, 0.06) <= 0
-  if (inTag) {
-    if (Math.hypot(u - 0.23, v - 0.52) < 0.05) return INK // punched hole
-    // Two bars: price lines on the tag.
-    if (roundRect(u, v, 0.58, 0.45, 0.17, 0.045, 0.03) <= 0) return INK
-    if (roundRect(u, v, 0.53, 0.6, 0.12, 0.03, 0.02) <= 0) return INK
-    if (v > 0.66) return TAG_DEEP
-    return TAG
-  }
-  return INK
+  const a = (10 * Math.PI) / 180
+  const dx = ((x - 0.5) * 72) / scale, dy = ((y - 0.5) * 72) / scale
+  const u = 54 + dx * Math.cos(a) - dy * Math.sin(a)
+  const v = 54 + dx * Math.sin(a) + dy * Math.cos(a)
+  if (roundRect(u, v, 54, 54, 28, 18, 3) > 0) return INK
+  if (v > 68) return TAG_DEEP
+  const ring = Math.abs(Math.hypot(u - 57.566, v - 52) - 9.8) < 2.3
+  const open = u > 57.566 && Math.abs(v - 52) * 5.934 < (u - 57.566) * 7.8
+  if (ring && !open) return INK
+  if (u > 42 && ((Math.abs(v - 49.4) < 1.6 && u < 59.5) || (Math.abs(v - 54.6) < 1.6 && u < 58))) return INK
+  return TAG
 }
 
 function render(size, opts) {
@@ -85,6 +82,8 @@ mkdirSync(new URL('../public/icons/', import.meta.url), { recursive: true })
 const write = (name, size, opts) => writeFileSync(new URL(`../public/icons/${name}`, import.meta.url), render(size, opts))
 write('icon-192.png', 192, { scale: 1, rounded: true })
 write('icon-512.png', 512, { scale: 1, rounded: true })
-write('icon-maskable-512.png', 512, { scale: 0.72, rounded: false })
-write('apple-touch-icon.png', 180, { scale: 0.9, rounded: false })
+write('icon-maskable-512.png', 512, { scale: 0.86, rounded: false })
+write('apple-touch-icon.png', 180, { scale: 1, rounded: false })
+// For the store page: a full square without round corners (the store cuts them itself).
+if (process.argv[2]) writeFileSync(process.argv[2], render(512, { scale: 1.05, rounded: false }))
 console.log('icons written')

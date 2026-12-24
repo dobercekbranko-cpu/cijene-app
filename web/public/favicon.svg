@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#102a43"/>
-  <g transform="rotate(-12 32 32)">
-    <rect x="10" y="20" width="44" height="26" rx="4" fill="#ffd23f"/>
-    <rect x="10" y="42" width="44" height="4" rx="2" fill="#f2b705"/>
-    <circle cx="17" cy="33" r="3" fill="#102a43"/>
-    <text x="36.5" y="40" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="19" fill="#102a43">€</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
+  <rect x="18" y="18" width="72" height="72" rx="14.4" fill="#102a43"/>
+  <g transform="rotate(-10 54 54)" fill="none" stroke="#102a43">
+    <rect x="26" y="36" width="56" height="36" rx="3" fill="#efb300" stroke="none"/>
+    <path d="M29 36h50a3 3 0 0 1 3 3v29H26V39a3 3 0 0 1 3-3z" fill="#ffd23f" stroke="none"/>
+    <path d="M63.5 44.2A9.8 9.8 0 1 0 63.5 59.8" stroke-width="4.6"/>
+    <path d="M42 49.4H59.5M42 54.6H58" stroke-width="3.2"/>
   </g>
 </svg>
