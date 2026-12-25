@@ -917,6 +917,65 @@ def similar_offline(d, n):
         print(f"  {sc:.2f} {reps[k].chain}: {reps[k].name}  <>  {reps[s].chain}: {reps[s].name}")
 
 
+def view(items, key, vocab):
+    """Everything the chains together say about each product. key(item) = its product."""
+    items_of = defaultdict(list)
+    for it in items:
+        if key(it) is not None:
+            items_of[key(it)].append(it)
+    reps, pieces, feats, cats = {}, {}, {}, {}
+    for k, its in items_of.items():
+        reps[k], pieces[k] = catalog.merged(its)
+        cats[k] = catalog.category(its)
+        if similar_eligible(reps[k]):
+            feats[k] = product_features(reps[k], its, pieces[k], vocab)
+    return items_of, reps, pieces, feats, cats
+
+
+def catalog_offline(d, n):
+    """Names, categories, pack families and similar groups from products.csv files, for checking
+    by hand (no database)."""
+    import random
+    items = read_dir(d)
+    vocab = SimilarVocab(items)
+    t0 = dt.datetime.now()
+    items_of, reps, pieces, feats, cats = view(items, lambda it: it.gtin or f"item{it.id}", vocab)
+    chains_of = {k: {it.chain for it in v} for k, v in items_of.items()}
+    random.seed(11)
+    wide = sorted(k for k in reps if len(chains_of[k]) >= 3)
+    print(f"{len(items):,} items, {len(reps):,} products, {len(wide):,} sold by 3+ chains; {(dt.datetime.now() - t0).seconds} s")
+    for title, ks in (("all", list(reps)), ("3+ chains", wide)):
+        print(f"category known, {title}: {sum(1 for k in ks if cats[k]) / max(1, len(ks)):.1%}")
+    count, wcount = Counter(cats.values()), Counter(cats[k] for k in wide)
+    print("== categories: products (sold by 3+ chains), samples")
+    for _, _, code, name in catalog.CATEGORIES:
+        ks = [k for k in wide if cats[k] == code]
+        print(f"{name}: {count[code]:,} ({wcount[code]:,}): " + " ; ".join(reps[k].name for k in random.sample(ks, min(14, len(ks)))))
+    none = sorted((k for k in wide if not cats[k]), key=lambda k: (-len(chains_of[k]), k))
+    print("== no category, sold most widely: " + " ; ".join(reps[k].name for k in none[:250]))
+    print("== names chosen")
+    for k in random.sample(wide, min(40, len(wide))):
+        others = sorted({it.name for it in items_of[k]} - {reps[k].name})
+        print(f"  {reps[k].name}   <=   " + " ; ".join(others[:5]))
+    fam = catalog.families(reps, items_of)
+    groups = defaultdict(list)
+    for k, f_ in fam.items():
+        groups[f_].append(k)
+    print(f"== pack families: {len(groups):,} with {len(fam):,} products; multipacks: {sum(1 for v in pieces.values() if v > 1):,}")
+    big = sorted((g for g in groups.values() if any(len(chains_of[k]) >= 3 for k in g)), key=str)
+    show = [g for g in big if any("noodles" in fold(reps[k].name) for k in g)] + random.sample(big, min(n, len(big)))
+    for g in show:
+        print("  " + "  ||  ".join(f"{reps[k].name} [{reps[k].size[1]:g} {reps[k].size[0]}, {pieces[k]} pcs, {len(chains_of[k])} ch]"
+                                 for k in sorted(g, key=lambda k: reps[k].size[1])))
+    group, proposals, feats = build_similar(reps, vocab, chains_of=chains_of, feats=feats, cats=cats)
+    members = defaultdict(list)
+    for k, s in group.items():
+        members[s].append(k)
+    span = Counter(len(set().union(*(chains_of[k] for k in v))) for v in members.values())
+    print(f"== similar groups: {len(group):,} products in {len(members):,} groups (chains spanned: {dict(sorted(span.items()))}); {(dt.datetime.now() - t0).seconds} s")
+    print_groups(reps, chains_of, members, feats, n)
+
+
 # ---------------------------------------------------------------- database
 
 
