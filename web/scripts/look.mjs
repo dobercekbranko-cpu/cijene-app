@@ -103,7 +103,7 @@ async function run(width, prefix) {
   await look('16-u-trgovini')
   // The dark look, on the screens with the most on them.
   await go('/ja')
-  await page.getByRole('button', { name: 'Tamni' }).or(page.getByRole('radio', { name: 'Tamni' })).or(page.getByText('Tamni', { exact: true })).first().click()
+  await page.getByText('Tamno', { exact: true }).first().click()
   await look('17-tamno-podaci')
   await go('/')
   await page.getByRole('heading', { name: 'Na akciji u blizini' }).waitFor()
