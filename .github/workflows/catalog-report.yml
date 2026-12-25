@@ -1,0 +1,52 @@
+name: Catalog report
+
+# Product names, categories, packs and similar groups of one real day, printed for checking by
+# hand. No database; the live one is not touched. Started by hand only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Archive date"
+        default: "2026-12-23"
+      old:
+        description: "Also print the groups as the older rules made them"
+        type: boolean
+        default: false
+      n:
+        description: "Samples of each kind"
+        default: "60"
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: lists
+          key: lists-${{ inputs.day }}
+      - name: Product lists of the day
+        run: |
+          pip install -q -r requirements.txt
+          [ -n "$(ls lists/*.csv 2>/dev/null)" ] || python .github/scripts/products_csv.py "$DAY" lists \
+            konzum,kaufland,spar,lidl,tommy,ktc,boso,ribola,eurospin,pivac,zabac,stanic,roto,dukat,metro,gavranovic,ntl,trgovina-krk,plodine,studenac,branka,bure,jadranka_trgovina,lorenco,stridon,vrutak
+          wc -l lists/*.csv | tail -1
+        env:
+          DAY: ${{ inputs.day }}
+      - name: Report
+        run: |
+          if [ "$OLD" = true ]; then python -u match_products.py groups lists --n "$N" > old.txt & fi
+          python -u match_products.py catalog lists --n "$N"
+          wait
+          [ "$OLD" != true ] || { echo "== OLD GROUPS"; cat old.txt; }
+        env:
+          OLD: ${{ inputs.old }}
+          N: ${{ inputs.n }}

@@ -1,0 +1,67 @@
+"""Names, categories, pack sizes and pack families (no database, no packages needed)."""
+import os
+import sys
+import unittest
+from collections import defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import catalog as c  # noqa: E402
+import match_products as m  # noqa: E402
+
+
+def item(chain, name, brand="", code=None, n=0):
+    return m.Item(n, chain, code, name, brand, "", "kom", "1")
+
+
+class Categories(unittest.TestCase):
+    def test_names(self):
+        for name, want in (
+                ("Fini-Mini Noodles kokošji okus 5x75g", "juhe"), ("MLIJEKO TRAJNO 2,8% 1L", "mlijeko"), ("Mlijeko za tijelo 400 ml", "tijelo"),
+                ("Gel za tuš čokolada", "tijelo"), ("Čokolada Milka 100g", "cokolada"), ("Hrana za mačke piletina", "macke"),
+                ("Jogurt jagoda 150 g", "jogurt"), ("Jagoda 500 g", "voce"), ("Sladoled jagoda 1 l", "sladoled"), ("Vanilin šećer 10 g", "brasno"),
+                ("Šećer kristal 1 kg", "secer"), ("Paprika crvena mljevena 50 g", "zacini"), ("Paprika babura", "povrce"), ("Čaj kamilica", "caj"),
+                ("Deterdžent za suđe limun", "posude"), ("Deterdžent za rublje 3 l", "rublje"), ("Tuna u ulju 80 g", "riblje-konzerve"),
+                ("Svježa jaja M 10/1", "jaja"), ("Pileća juha 60 g", "juhe"), ("Pileći file", "piletina"), ("Pivo svijetlo 0,5 l", "pivo")):
+            self.assertEqual(c.category([item("spar", name)]), want, name)
+
+
+class Packs(unittest.TestCase):
+    def test_sizes(self):
+        for names, want in (
+                (["Noodles 5x75g", "NOODLES 375G", "Noodles 5/1 75 g"], (("g", 375.0), 5)),
+                (["Voda 6x1,5 l"], (("ml", 9000.0), 6)), (["Mlijeko 1 l"], (("ml", 1000.0), 1)),
+                (["Juha 75 g x 5"], (("g", 375.0), 5)), (["Pivo 0,5 l", "Pivo 500ml"], (("ml", 500.0), 1))):
+            _, size, pieces = c.pack_size([item("spar", n) for n in names])
+            self.assertEqual((size[0], round(size[1], 1), pieces), (*want[0], want[1]), names)
+
+    def families(self, *rows):
+        items_of = defaultdict(list)
+        for i, (key, chain, name, brand) in enumerate(rows):
+            items_of[key].append(item(chain, name, brand, n=i))
+        reps = {k: c.merged(v)[0] for k, v in items_of.items()}
+        return c.families(reps, items_of)
+
+    def test_single_and_multipack(self):
+        f = self.families(("a", "konzum", "Fini-Mini Noodles kokošji okus 75 g", "Podravka"), ("b", "konzum", "Fini-Mini Noodles kokošji okus 5x75 g", "Podravka"),
+                          ("c", "konzum", "Fini-Mini Noodles goveđi okus 75 g", "Podravka"), ("d", "konzum", "Fini-Mini Noodles goveđi okus 5x75 g", "Podravka"))
+        self.assertEqual(f["a"], f["b"])
+        self.assertEqual(f["c"], f["d"])
+        self.assertNotEqual(f["a"], f["c"])
+
+    def test_missing_flavour_is_no_witness(self):
+        f = self.families(("a", "spar", "Juha instant 75 g", "Podravka"), ("b", "spar", "Juha instant 75 g", "Podravka"), ("c", "spar", "Juha instant 5x75 g", "Podravka"))
+        self.assertEqual(f, {})
+
+    def test_fat_is_not_size(self):
+        self.assertEqual(self.families(("a", "spar", "Mlijeko 2,8% 1 l", "Dukat"), ("b", "spar", "Mlijeko 0,9% 0,5 l", "Dukat")), {})
+
+
+class Names(unittest.TestCase):
+    def test_whole_words_win(self):
+        best = c.best_name_item([item("a", "In. juha pod. povrtni okus 375g", "Podravka", n=1), item("b", "Instant juha Podravka povrtni okus 375 g", "Podravka", n=2),
+                                 item("c", "INST.JUHA POVRT.375G (16)", "Podravka", n=3)])
+        self.assertEqual(best.id, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -38,6 +38,7 @@ import unicodedata
 import zlib
 from collections import Counter, defaultdict
 
+import catalog
 from import_cijene import fetch_packed
 
 MATCH_VERSION = "2"   # bump to rematch everything after changing the rules
@@ -668,6 +669,27 @@ def kind_features(it, vocab):
     return frozenset(words), frozenset(variants), frozenset(nums), frozenset(alone)
 
 
+def product_features(rep, items, pieces, vocab):
+    """kind_features of a product, with the variant markers its chains agree on: one chain's
+    "MLIJEKO 1L" does not make a UHT milk fresh, and one odd name does not make it organic."""
+    words, variants, nums, alone = kind_features(rep, vocab)
+    if len(items) > 1:
+        every = [kind_features(it, vocab) for it in items]
+        seen = Counter(v for f_ in every for v in f_[1])
+        need = 1 if len(items) <= 3 else max(2, 0.25 * len(items))
+        variants = frozenset(v for v, c in seen.items() if c >= need)
+        full = Counter(w for f_ in every for w in f_[0])
+        words = frozenset(max((w for w in full if w.startswith(t) and w not in rep.abbr), key=lambda w: (full[w], w), default=t)
+                          if t in rep.abbr else t for t in words)
+        pct = Counter(frozenset(x for x in f_[2] if x.startswith("p")) for f_ in every)
+        pct.pop(frozenset(), None)
+        if pct:
+            nums = frozenset(x for x in nums if not x.startswith("p")) | max(pct.items(), key=lambda v: (v[1], sorted(v[0])))[0]
+    if not rep.size or rep.size[0] != "kom":
+        nums = frozenset(x for x in nums if not x.startswith("c")) | ({f"c{pieces}"} if pieces > 1 else frozenset())
+    return words, variants, nums, alone
+
+
 def similar_size(a, b):
     """Pack sizes within 15%, or both per kg; a per-kg item also fits a pack of about 1 kg."""
     if a.weighed and b.weighed:
@@ -743,11 +765,15 @@ def similar_eligible(it):
     return bool(it.weighed or it.size)
 
 
-def build_similar(reps, vocab, rejected=frozenset(), accepted=None, chains_of=None, unit_price=None):
+def build_similar(reps, vocab, rejected=frozenset(), accepted=None, chains_of=None, unit_price=None,
+                  feats=None, cats=None):
     # accepted: {product key: product key whose group it must join}; rejected: {(key, seed key)}
     """Group products. reps: {product key: representative Item}; chains_of: {key: set of chains}.
     Returns (group of each product key -> seed key, review proposals [(key, seed key, score)])."""
-    feats = {k: kind_features(it, vocab) for k, it in reps.items() if similar_eligible(it)}
+    # cats: {product key: category}: products of two different categories are never similar.
+    if feats is None:
+        feats = {k: kind_features(it, vocab) for k, it in reps.items() if similar_eligible(it)}
+    cats = cats or {}
     feats = {k: v for k, v in feats.items() if v[0] and not v[0] <= GENERIC_KIND}
     order = sorted(feats, key=lambda k: (-len(chains_of.get(k, ())), len(feats[k][0]), str(k)))
     seeds_by_word = defaultdict(list)
@@ -761,7 +787,7 @@ def build_similar(reps, vocab, rejected=frozenset(), accepted=None, chains_of=No
                 cand[s] += 1
         best = (0.0, None, None)
         for s, _ in sorted(cand.items(), key=lambda x: (-x[1], rank[x[0]]))[:60]:
-            if (k, s) in rejected:
+            if (k, s) in rejected or (cats.get(k) and cats.get(s) and cats[k] != cats[s]):
                 continue
             sc, dec = similar_score(fk, feats[s], it, reps[s])
             if dec == "one word more":
@@ -1419,6 +1445,9 @@ def main():
     g = sub.add_parser("groups")
     g.add_argument("dir")
     g.add_argument("--n", type=int, default=60)
+    c = sub.add_parser("catalog")
+    c.add_argument("dir")
+    c.add_argument("--n", type=int, default=60)
     s = sub.add_parser("sample")
     s.add_argument("dir")
     s.add_argument("--n", type=int, default=40)
@@ -1436,6 +1465,8 @@ def main():
         check()
     elif a.cmd == "groups":
         similar_offline(a.dir, a.n)
+    elif a.cmd == "catalog":
+        catalog_offline(a.dir, a.n)
     elif a.cmd == "evaluate":
         evaluate(a.dir)
     else:
