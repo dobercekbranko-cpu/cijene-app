@@ -18,6 +18,8 @@ export interface ListItem {
   /** The product's similar group, or null (then the item is always exact). */
   group: GroupKey | null
   addedAt: string
+  /** Ticked off in the shop. */
+  done?: boolean
 }
 
 /** Lists saved before v1.1 have no match or group: treat them as exact. Also repairs odd values. */
@@ -32,6 +34,7 @@ export function normalizeListItem(raw: Partial<ListItem> & { key: string }): Lis
     match: raw.match === 'similar' && group ? 'similar' : 'exact',
     group,
     addedAt: raw.addedAt ?? new Date(0).toISOString(),
+    ...(raw.done ? { done: true } : {}),
   }
 }
 

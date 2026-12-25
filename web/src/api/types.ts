@@ -20,6 +20,12 @@ export interface ProductExtras {
   image_source_page?: string | null
   /** True for weighed goods (sold per kg). */
   per_kg?: boolean
+  /** "f:<id>": the same product in other pack sizes has the same family (v1.3). */
+  family?: string | null
+  /** 5 for a pack of 5 x 75 g; null when it is not a multipack (v1.3). */
+  pack_count?: number | null
+  /** Category code (v1.3). */
+  category?: string | null
 }
 export type IsoDate = string // YYYY-MM-DD
 export type LocationPrecision = 'address' | 'street' | 'town'
@@ -53,6 +59,8 @@ export interface SearchResult extends ProductExtras {
 
 export interface SearchResponse {
   results: SearchResult[]
+  /** The words really searched for, when nothing was found for the typed ones. */
+  corrected?: string
 }
 
 export interface Store {
@@ -118,6 +126,71 @@ export interface ProductPricesResponse {
   product: Product
   prices: StorePrice[]
   similar?: SimilarProduct[]
+  /** The same product in other pack sizes, smallest first. */
+  packs?: ProductAtBest[]
+  /** Chains that have it, but in no shop of this comparison. */
+  elsewhere?: ChainElsewhere[]
+}
+
+export interface ChainElsewhere {
+  chain: string
+  chain_name: string
+  min_price: number
+  max_price: number
+}
+
+/** A product at its best nearby price (packs, categories, followed products). */
+export interface ProductAtBest extends ProductExtras {
+  key: ProductKey
+  /** The key it was asked by, when that is an alias. */
+  asked?: ProductKey
+  ean?: string | null
+  name: string
+  brand: string | null
+  quantity: string | null
+  unit: string | null
+  image_url: string | null
+  min_price: number | null
+  max_price: number | null
+  regular_price: number | null
+  on_special: boolean
+  weak: boolean
+  unit_price: number | null
+  unit_price_per?: UnitPer | null
+  /** Price of one piece of a multipack. */
+  piece_price: number | null
+  chains: string[]
+  store: Store | null
+  /** Lowest price in the country, only when no nearby shop has it. */
+  price_elsewhere: number | null
+}
+
+export interface ProductsResponse {
+  products: ProductAtBest[]
+}
+
+export interface NearestShop {
+  store: Store
+  price: number
+  special_price: number | null
+  effective_price: number
+}
+
+export interface NearestResponse {
+  stores: NearestShop[]
+}
+
+export interface CategoriesResponse {
+  departments: { name: string; categories: { code: string; name: string; products: number }[] }[]
+}
+
+export type CategorySort = 'popular' | 'price' | 'unit' | 'discount'
+
+export interface CategoryProductsResponse {
+  total: number
+  /** Offset of the next page, or null on the last one. */
+  next: number | null
+  products: ProductAtBest[]
 }
 
 export interface BasketItemRequest {
@@ -131,6 +204,8 @@ export interface BasketRequest {
   lat: number
   lon: number
   radius_km: number
+  chains?: string
+  stores?: string
   max_stores?: number
 }
 
@@ -235,6 +310,10 @@ export interface NearQuery {
   lat: number
   lon: number
   radius_km: number
+  /** Only these chains. */
+  chains?: string[]
+  /** Only these shops, however far. */
+  stores?: number[]
 }
 
 /** Everything the screens need from the data source. The real client and the mock both implement it. */
@@ -242,10 +321,14 @@ export interface CijeneApi {
   readonly isSample: boolean
   meta(signal?: AbortSignal): Promise<MetaResponse>
   search(q: string, opts?: { limit?: number; chains?: string[]; near?: NearQuery }, signal?: AbortSignal): Promise<SearchResponse>
-  storesNear(q: NearQuery & { chains?: string[] }, signal?: AbortSignal): Promise<StoresNearResponse>
+  storesNear(q: NearQuery, signal?: AbortSignal): Promise<StoresNearResponse>
   productPrices(key: ProductKey, q: NearQuery, signal?: AbortSignal): Promise<ProductPricesResponse>
   basket(req: BasketRequest, signal?: AbortSignal): Promise<BasketResponse>
   history(key: ProductKey, days: HistoryDays, signal?: AbortSignal): Promise<HistoryResponse>
-  offers(q: NearQuery & { chains?: string[]; limit?: number }, signal?: AbortSignal): Promise<OffersResponse>
+  offers(q: NearQuery & { limit?: number; category?: string }, signal?: AbortSignal): Promise<OffersResponse>
+  nearest(key: ProductKey, chain: string, from: { lat: number; lon: number }, signal?: AbortSignal): Promise<NearestResponse>
+  products(keys: ProductKey[], q: NearQuery, signal?: AbortSignal): Promise<ProductsResponse>
+  categories(signal?: AbortSignal): Promise<CategoriesResponse>
+  categoryProducts(code: string, q: NearQuery & { sort?: CategorySort; offset?: number }, signal?: AbortSignal): Promise<CategoryProductsResponse>
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>
 }

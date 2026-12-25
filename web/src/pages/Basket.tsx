@@ -4,6 +4,7 @@ import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 import { summarize, itemCount, type ListItem } from '../lib/basket'
 import { distanceFromYou, formatEur, formatSize, plural, sizeNote } from '../lib/format'
+import { ListSwitcher } from '../components/ListSwitcher'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { SplitCard } from '../components/SplitCard'
 import { ShareButton } from '../components/ShareButton'
@@ -11,6 +12,7 @@ import { GroupedStores } from '../components/StoreGroups'
 import { LocalDataNotice } from '../components/LocalDataNotice'
 import { groupStores } from '../lib/groupStores'
 import { ChainName, ErrorNote, PageTitle, PriceFigure, PublishedOn, ShelfTag, Spinner, Stepper } from '../components/bits'
+import { directionsUrl } from '../lib/directions'
 import type { StoreBasket } from '../api'
 
 export default function BasketPage() {
@@ -20,8 +22,9 @@ export default function BasketPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <PageTitle>Košarica</PageTitle>
+        <PageTitle>{data && data.lists.length > 1 ? data.list.name : 'Košarica'}</PageTitle>
         <LocalDataNotice />
+        <ListSwitcher />
       </div>
 
       {items.length === 0 ? (
@@ -57,6 +60,9 @@ export default function BasketPage() {
               ))}
             </ul>
           </section>
+          <Link to="/u-trgovini" className="flex min-h-13 items-center justify-center rounded-lg bg-sea px-5 text-lg font-bold text-white hover:bg-sea-dark">
+            Krećem u kupnju
+          </Link>
           <Comparison items={items} />
           <ShareButton items={items} />
         </>
@@ -100,12 +106,12 @@ function Comparison({ items }: { items: ListItem[] }) {
     near && debounced
       ? (s) =>
           api.basket(
-            { items: items.map((i) => ({ key: i.key, qty: i.qty, match: i.match })), lat: near.lat, lon: near.lon, radius_km: near.radius_km, max_stores: 200 },
+            { items: items.map((i) => ({ key: i.key, qty: i.qty, match: i.match })), lat: near.lat, lon: near.lon, radius_km: near.radius_km, chains: near.chains?.join(','), stores: near.stores?.join(','), max_stores: 200 },
             s,
           )
       : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [debounced, near?.lat, near?.lon, near?.radius_km],
+    [debounced, near?.id],
   )
   const names = useMemo(() => new Map(items.map((i) => [i.key, i.name])), [items])
   // Long lists are hard to scan and very long to listen to: show the first few, the rest on request.
@@ -120,7 +126,7 @@ function Comparison({ items }: { items: ListItem[] }) {
   if (state.value.stores.length === 0) {
     return (
       <p className="band">
-        U krugu od {near?.radius_km} km nema trgovine s ovim proizvodima. Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.
+        {near?.stores ? 'Trgovine koje ste odabrali nemaju ove proizvode. Odaberite druge ili povećajte' : `U krugu od ${near?.radius_km} km nema trgovine s ovim proizvodima. Povećajte`} udaljenost pritiskom na lokaciju na vrhu ekrana.
       </p>
     )
   }
@@ -151,6 +157,9 @@ function Comparison({ items }: { items: ListItem[] }) {
                 {distanceFromYou(cheapestComplete.store.distance_km, cheapestComplete.store.location_precision)}.{' '}
                 <PublishedOn start date={cheapestComplete.store.price_date} />
               </span>
+              <a href={directionsUrl(cheapestComplete.store)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
+                Upute do trgovine<span className="sr-only"> (otvara Google karte)</span>
+              </a>
             </p>
           </div>
           <div aria-hidden="true" className="rail" />

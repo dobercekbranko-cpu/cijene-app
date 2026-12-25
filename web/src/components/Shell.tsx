@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { useApp } from '../state/AppState'
+import { useApp, useNear } from '../state/AppState'
 import { itemCount } from '../lib/basket'
 import { formatDateLong } from '../lib/format'
 import { LocationDialog } from './LocationDialog'
@@ -11,6 +11,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [locOpen, setLocOpen] = useState(false)
   const count = data ? itemCount(data.list.items) : 0
   const place = data?.settings.place
+  const near = useNear()
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col bg-paper sm:border-x sm:border-line">
@@ -20,7 +21,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <header className="sticky top-0 z-30 border-b border-line bg-card pt-[env(safe-area-inset-top)]">
         {api.isSample && (
-          <p className="bg-tag px-4 py-1 text-center text-sm font-semibold text-ink">Primjer podataka: cijene su izmišljene</p>
+          <p className="bg-tag px-4 py-1 text-center text-sm font-semibold text-tag-ink">Primjer podataka: cijene su izmišljene</p>
         )}
         <div className="flex items-center gap-3 px-4 py-1.5">
           <span className="shelf-tag font-display text-[1.7rem] font-extrabold leading-[0.8]" aria-hidden="true">
@@ -34,7 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <PinIcon className="shrink-0 text-sea" />
             <span className="sr-only">Lokacija: </span>
             <span className="truncate font-bold underline decoration-sea decoration-2 underline-offset-4">{place?.label ?? '…'}</span>
-            <span className="num shrink-0 text-ink-soft">do {data?.settings.radiusKm ?? 3} km</span>
+            <span className="num shrink-0 text-ink-soft">{near?.stores ? 'moje trgovine' : `do ${data?.settings.radiusKm ?? 3} km${near?.chains ? ', moji lanci' : ''}`}</span>
             <span className="sr-only">. Promijeni</span>
           </button>
         </div>
@@ -60,7 +61,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Tab to="/akcije" label="Akcije" icon={<OfferIcon />} />
           <Tab to="/kosarica" label="Košarica" icon={<BasketIcon />} badge={count} />
           <Tab to="/karta" label="Karta" icon={<MapIcon />} />
-          <Tab to="/ja" label="Moji podaci" icon={<PersonIcon />} />
+          <Tab to="/ja" label="Moje" icon={<PersonIcon />} />
         </ul>
       </nav>
 
@@ -87,7 +88,7 @@ function Tab({ to, label, icon, badge, end }: { to: string; label: string; icon:
             <span className="relative">
               {icon}
               {badge ? (
-                <span aria-hidden="true" className="num absolute -right-3 -top-1.5 min-w-5 rounded-full bg-tag px-1 text-center text-xs font-bold text-ink">
+                <span aria-hidden="true" className="num absolute -right-3 -top-1.5 min-w-5 rounded-full bg-tag px-1 text-center text-xs font-bold text-tag-ink">
                   {badge}
                 </span>
               ) : null}

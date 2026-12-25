@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { useApp } from '../state/AppState'
 import { useInstall } from '../lib/install'
 import { isNative } from '../lib/native'
@@ -14,7 +15,10 @@ export default function Me() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageTitle>Moji podaci</PageTitle>
+      <PageTitle>Moje</PageTitle>
+
+      <Menu />
+      <ThemeChoice />
 
       <LocalDataNotice variant="full" />
 
@@ -100,7 +104,7 @@ export default function Me() {
         <h2 id="del-h" className="h-part">
           Obriši podatke s ovog uređaja
         </h2>
-        <p className="mt-1">Briše košaricu, odabranu lokaciju i udaljenost. Ne može se vratiti.</p>
+        <p className="mt-1">Briše sve popise, praćene proizvode, kartice, potrošnju i odabranu lokaciju. Ne može se vratiti.</p>
         {deleted && (
           <p role="status" className="mt-2 font-semibold text-ok">
             Podaci su obrisani.
@@ -131,6 +135,69 @@ export default function Me() {
         {data && <p className="mt-4 text-xs text-ink-soft">Oznaka uređaja: {data.profile.id.slice(0, 13)}, od {formatDateLong(data.profile.createdAt.slice(0, 10))}</p>}
       </section>
     </div>
+  )
+}
+
+function Menu() {
+  const { data } = useApp()
+  const s = data?.settings
+  if (!s) return null
+  const n = (x: unknown[] | undefined) => x?.length ?? 0
+  const compare = s.compare === 'chains' && n(s.myChains) ? `${n(s.myChains)} odabranih lanaca` : s.compare === 'stores' && n(s.myStores) ? `${n(s.myStores)} odabranih` : 'Sve u blizini'
+  return (
+    <nav aria-label="Moje stvari">
+      <ul className="band-list divide-y divide-line">
+        <Item to="/pracenje" title="Praćeni proizvodi" about={n(s.followed) ? `${n(s.followed)} na popisu` : 'Vidite kad pojeftine ili dođu na akciju'} />
+        <Item to="/moje-trgovine" title="Moje trgovine i lanci" about={compare} />
+        <Item to="/kartice" title="Kartice vjernosti" about={n(s.cards) ? `${n(s.cards)} spremljeno` : 'Barkod za blagajnu na mobitelu'} />
+        <Item to="/potrosnja" title="Potrošnja" about="Kupnje i mjesečni plan" />
+      </ul>
+    </nav>
+  )
+}
+
+function Item({ to, title, about }: { to: string; title: string; about: ReactNode }) {
+  return (
+    <li>
+      <Link to={to} className="flex min-h-16 items-center justify-between gap-3 px-4 py-2 hover:bg-sea-wash focus-visible:-outline-offset-4">
+        <span>
+          <span className="block text-lg font-semibold leading-tight">{title}</span>
+          <span className="block text-sm text-ink-soft">{about}</span>
+        </span>
+        <span aria-hidden="true" className="text-2xl text-sea">
+          ›
+        </span>
+      </Link>
+    </li>
+  )
+}
+
+const THEMES = [
+  { value: 'auto', label: 'Kao uređaj' },
+  { value: 'light', label: 'Svijetlo' },
+  { value: 'dark', label: 'Tamno' },
+] as const
+
+function ThemeChoice() {
+  const { data, setSettings } = useApp()
+  const now = data?.settings.theme ?? 'auto'
+  return (
+    <fieldset className="band">
+      <legend className="h-part float-left mb-3 w-full">Izgled</legend>
+      <div className="clear-both grid grid-cols-3 gap-2">
+        {THEMES.map((t) => (
+          <label
+            key={t.value}
+            className={`flex min-h-12 cursor-pointer items-center justify-center rounded-lg border-2 px-2 text-center font-semibold has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-sea ${
+              now === t.value ? 'border-sea bg-sea text-white' : 'border-line hover:border-sea'
+            }`}
+          >
+            <input type="radio" name="theme" checked={now === t.value} onChange={() => setSettings({ theme: t.value })} className="sr-only" />
+            {t.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }
 

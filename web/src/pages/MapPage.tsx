@@ -6,6 +6,7 @@ import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 import { formatDistance, plural } from '../lib/format'
 import { ApproxBadge, ChainName, ErrorNote, PageTitle, PublishedOn, Spinner, chainColor } from '../components/bits'
+import { directionsUrl } from '../lib/directions'
 import type { Store } from '../api'
 
 // Free OpenStreetMap-based vector tiles, no key needed. Attribution comes with the style.
@@ -33,7 +34,7 @@ export default function MapPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const picking = params.get('odabir') === '1'
-  const state = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  const state = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.id])
   const stores = state.status === 'done' ? state.value.stores : []
   const [active, setActive] = useState<number | null>(null)
 
@@ -100,7 +101,7 @@ export default function MapPage() {
     }
     if (m.isStyleLoaded()) draw()
     else m.once('load', draw)
-  }, [near?.lat, near?.lon, near?.radius_km]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [near?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Markers: the person and every store. Approximate (town-level) stores get a dashed pin.
   useEffect(() => {
@@ -133,7 +134,7 @@ export default function MapPage() {
       <div>
         <PageTitle>Trgovine u blizini</PageTitle>
         <p className="mt-1 text-ink-soft">
-          U krugu od {near?.radius_km} km oko mjesta „{near?.label}”.
+          {near?.stores ? 'Trgovine koje ste odabrali.' : `U krugu od ${near?.radius_km} km oko mjesta „${near?.label}”.`}
         </p>
       </div>
 
@@ -215,15 +216,26 @@ function StoreItem({ s, active, onShow }: { s: Store; active: boolean; onShow: (
           <PublishedOn date={s.price_date} />
         </p>
       </div>
+      <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+      <a
+        href={directionsUrl(s)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex min-h-11 items-center justify-center rounded-lg bg-sea px-3 text-sm font-semibold text-white hover:bg-sea-dark"
+        aria-label={`Upute do trgovine ${s.chain_name}, ${s.address} (otvara Google karte)`}
+      >
+        Upute
+      </a>
       <button
         type="button"
         onClick={onShow}
-        className="min-h-11 shrink-0 rounded-lg border px-3 text-sm font-semibold text-sea hover:bg-sea-wash"
+        className="min-h-11 rounded-lg border px-3 text-sm font-semibold text-sea hover:bg-sea-wash"
         style={{ borderColor: chainColor(s.chain) }}
         aria-label={`Pokaži na karti: ${s.chain_name}, ${s.address}`}
       >
         Na karti
       </button>
+      </div>
     </li>
   )
 }

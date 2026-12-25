@@ -33,13 +33,17 @@ export interface Place {
   lat: number;
   lon: number;
   radiusKm: number;
+  /** Only these chains (null = all). */
+  chains: string[] | null;
+  /** Only these shops, whatever the radius (null = all). */
+  stores: number[] | null;
 }
 
 export const DEFAULT_RADIUS_KM = 3;
 export const MAX_RADIUS_KM = 30;
 
 /** lat, lon (required) and radius_km (default 3, at most 30). Accepts strings or numbers. */
-export function place(lat: unknown, lon: unknown, radius: unknown): Place {
+export function place(lat: unknown, lon: unknown, radius: unknown, only: { chains?: unknown; stores?: unknown } = {}): Place {
   const la = number(lat as string, "lat");
   const lo = number(lon as string, "lon");
   if (la === undefined || lo === undefined)
@@ -49,7 +53,7 @@ export function place(lat: unknown, lon: unknown, radius: unknown): Place {
   const r = number(radius as string, "radius_km") ?? DEFAULT_RADIUS_KM;
   if (!(r > 0 && r <= MAX_RADIUS_KM))
     throw bad("invalid_parameter", `Parametar radius_km mora biti veći od 0 i najviše ${MAX_RADIUS_KM}.`);
-  return { lat: la, lon: lo, radiusKm: r };
+  return { lat: la, lon: lo, radiusKm: r, chains: chains(only.chains as string | undefined), stores: storeIds(only.stores as string | undefined) };
 }
 
 export function limit(raw: string | undefined, dflt: number, max: number): number {
@@ -68,9 +72,58 @@ export function searchWords(raw: string | undefined): string[] {
   return words.slice(0, 8);
 }
 
+export const MAX_OWN_STORES = 50;
+
+/** Optional stores=12,345 list (stores.id). */
+export function storeIds(raw: string | undefined): number[] | null {
+  if (!raw) return null;
+  const list = String(raw).split(",").map((x) => x.trim()).filter(Boolean);
+  if (!list.length) return null;
+  if (list.length > MAX_OWN_STORES || !list.every((x) => /^[1-9]\d{0,8}$/.test(x)))
+    throw bad("invalid_parameter", `Parametar stores mora biti popis od najviše ${MAX_OWN_STORES} brojeva trgovina.`);
+  return [...new Set(list.map(Number))];
+}
+
+/** One chain code (required). */
+export function chain(raw: string | undefined): string {
+  const list = chains(raw);
+  if (!list || list.length !== 1) throw bad("invalid_parameter", "Nedostaje lanac: pošaljite parametar chain.");
+  return list[0];
+}
+
+export function category(raw: string | undefined): string | null {
+  if (!raw) return null;
+  if (!/^[a-z-]{2,30}$/.test(raw)) throw bad("invalid_parameter", "Neispravna kategorija.");
+  return raw;
+}
+
+export const SORTS = ["popular", "price", "unit", "discount"] as const;
+
+export function sort(raw: string | undefined): (typeof SORTS)[number] {
+  if (!raw) return "popular";
+  const s = SORTS.find((x) => x === raw);
+  if (!s) throw bad("invalid_parameter", "Parametar sort mora biti popular, price, unit ili discount.");
+  return s;
+}
+
+export function offset(raw: string | undefined): number {
+  if (!raw) return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 1500) throw bad("invalid_parameter", "Parametar offset mora biti cijeli broj od 0 do 1500.");
+  return n;
+}
+
+/** keys=p:1,p:2 (at most 60 products). */
+export function productKeys(raw: string | undefined): ProductKey[] {
+  const list = [...new Set((raw ?? "").split(",").map((x) => x.trim()).filter(Boolean))];
+  if (!list.length || list.length > 60) throw bad("invalid_parameter", "Pošaljite od 1 do 60 proizvoda u parametru keys.");
+  return list.map((k) => productKey(k, false));
+}
+
 /** Optional chains=konzum,spar list. */
 export function chains(raw: string | undefined): string[] | null {
   if (!raw) return null;
+  raw = String(raw);
   const list = raw.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
   if (!list.length) return null;
   for (const c of list)
@@ -107,9 +160,9 @@ export function productKey(raw: string, allowGroup = true): ProductKey {
 }
 
 /** Optional location (search): all three absent, or a valid lat/lon. */
-export function optionalPlace(lat?: string, lon?: string, radius?: string): Place | null {
+export function optionalPlace(lat?: string, lon?: string, radius?: string, only: { chains?: unknown; stores?: unknown } = {}): Place | null {
   if (!lat && !lon) return null;
-  return place(lat, lon, radius);
+  return place(lat, lon, radius, only);
 }
 
 /** Town search text, folded. */
@@ -179,5 +232,5 @@ export function basket(body: unknown): BasketRequest {
       throw bad("invalid_parameter", `Parametar max_stores mora biti cijeli broj od 1 do ${MAX_MAX_STORES}.`);
     maxStores = n;
   }
-  return { items: [...merged.values()], place: place(b.lat, b.lon, b.radius_km), maxStores };
+  return { items: [...merged.values()], place: place(b.lat, b.lon, b.radius_km, { chains: b.chains, stores: b.stores }), maxStores };
 }

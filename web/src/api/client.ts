@@ -1,15 +1,19 @@
 import type {
   BasketRequest,
+  CategoriesResponse,
+  CategoryProductsResponse,
   BasketResponse,
   CijeneApi,
   HistoryDays,
   HistoryResponse,
   MetaResponse,
   NearQuery,
+  NearestResponse,
   OffersResponse,
   PlacesResponse,
   ProductKey,
   ProductPricesResponse,
+  ProductsResponse,
   SearchResponse,
   StoresNearResponse,
 } from './types'
@@ -52,7 +56,13 @@ function trimSlash(s: string): string {
 }
 
 function near(q: NearQuery): Record<string, string> {
-  return { lat: String(q.lat), lon: String(q.lon), radius_km: String(q.radius_km) }
+  return {
+    lat: String(q.lat),
+    lon: String(q.lon),
+    radius_km: String(q.radius_km),
+    ...(q.chains?.length ? { chains: q.chains.join(',') } : {}),
+    ...(q.stores?.length ? { stores: q.stores.join(',') } : {}),
+  }
 }
 
 /**
@@ -129,7 +139,7 @@ export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetc
     },
     storesNear: (q, signal) =>
       request<StoresNearResponse>('/stores/near', {
-        query: { ...near(q), ...(q.chains?.length ? { chains: q.chains.join(',') } : {}) },
+        query: near(q),
         signal,
       }),
     productPrices: (key: ProductKey, q, signal) =>
@@ -140,7 +150,16 @@ export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetc
       request<HistoryResponse>(`/products/${encodeURIComponent(key)}/history`, { query: { days: String(days) }, signal }),
     offers: (q, signal) =>
       request<OffersResponse>('/offers', {
-        query: { ...near(q), limit: String(q.limit ?? 40), ...(q.chains?.length ? { chains: q.chains.join(',') } : {}) },
+        query: { ...near(q), limit: String(q.limit ?? 40), ...(q.category ? { category: q.category } : {}) },
+        signal,
+      }),
+    nearest: (key, chain, from, signal) =>
+      request<NearestResponse>(`/products/${encodeURIComponent(key)}/nearest`, { query: { chain, lat: String(from.lat), lon: String(from.lon) }, signal }),
+    products: (keys, q, signal) => request<ProductsResponse>('/products', { query: { ...near(q), keys: keys.join(',') }, signal }),
+    categories: (signal) => request<CategoriesResponse>('/categories', { signal }),
+    categoryProducts: (code, q, signal) =>
+      request<CategoryProductsResponse>(`/categories/${encodeURIComponent(code)}/products`, {
+        query: { ...near(q), sort: q.sort ?? 'popular', offset: String(q.offset ?? 0) },
         signal,
       }),
     places: (q, signal) => request<PlacesResponse>('/places', { query: { q }, signal }),

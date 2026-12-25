@@ -9,6 +9,7 @@ import type {
   NearQuery,
   Offer,
   Product,
+  ProductAtBest,
   ProductExtras,
   ProductKey,
   SearchResult,
@@ -72,6 +73,46 @@ function extras(p: MockProduct): ProductExtras & { image_url: string | null } {
     similar_group: p.group,
     similar_group_label: p.group ? (GROUPS[p.group] ?? null) : null,
     per_kg: p.per_kg ?? false,
+    family: p.family ?? null,
+    pack_count: p.pack_count ?? null,
+    category: categoryOf(p),
+  }
+}
+
+const SAMPLE_CATEGORIES: [department: string, code: string, name: string, words: RegExp][] = [
+  ['Voće i povrće', 'voce', 'Voće', /banan|jabuk/],
+  ['Kruh i peciva', 'kruh', 'Kruh i tost', /kruh|kajzer/],
+  ['Mliječno i jaja', 'mlijeko', 'Mlijeko', /mlijeko/],
+  ['Mliječno i jaja', 'jaja', 'Jaja', /jaja/],
+  ['Mliječno i jaja', 'jogurt', 'Jogurt i kefir', /jogurt|vrhnje/],
+  ['Osnovne namirnice', 'ulje', 'Ulje i ocat', /ulje/],
+  ['Osnovne namirnice', 'juhe', 'Juhe i instant jela', /juha|noodles/],
+  ['Slatko i slano', 'cokolada', 'Čokolada i pralinei', /cokolad/],
+  ['Pića', 'voda', 'Voda', /voda/],
+  ['Pića', 'kava', 'Kava', /kava/],
+]
+const categoryOf = (p: MockProduct) => SAMPLE_CATEGORIES.find(([, , , w]) => w.test(fold(p.name)))?.[1] ?? null
+
+/** A product at its best price in the shops of the comparison. */
+function atBest(p: MockProduct, q: NearQuery): ProductAtBest {
+  const rows = nearStores(q)
+    .map(({ raw, store }) => ({ store, row: priceRow(p, raw) }))
+    .filter((x): x is { store: Store; row: NonNullable<ReturnType<typeof priceRow>> } => x.row != null)
+    .sort((a, b) => a.row.effective_price - b.row.effective_price || a.store.distance_km - b.store.distance_km)
+  const best = rows[0]
+  return {
+    ...toProduct(p),
+    min_price: best?.row.effective_price ?? null,
+    max_price: rows.length ? rows[rows.length - 1].row.effective_price : null,
+    regular_price: best?.row.special_price != null ? best.row.price : null,
+    on_special: best?.row.special_price != null,
+    weak: false,
+    unit_price: best?.row.unit_price ?? null,
+    unit_price_per: best?.row.unit_price_per ?? null,
+    piece_price: best && p.pack_count ? money(best.row.effective_price / p.pack_count) : null,
+    chains: [...new Set(rows.map((x) => x.store.chain))].sort(),
+    store: best?.store ?? null,
+    price_elsewhere: best ? null : Math.min(...p.chains.map((c) => regularPrice(p, c))),
   }
 }
 
@@ -138,11 +179,11 @@ function toStore(s: MockStore, q: NearQuery): Store {
   }
 }
 
-function nearStores(q: NearQuery, chains?: string[]): { raw: MockStore; store: Store }[] {
+function nearStores(q: NearQuery, chains: string[] | undefined = q.chains): { raw: MockStore; store: Store }[] {
   const radius = Math.min(30, Math.max(0.1, q.radius_km))
   return STORES.filter((s) => !chains?.length || chains.includes(s.chain))
     .map((raw) => ({ raw, store: toStore(raw, q) }))
-    .filter((s) => s.store.distance_km <= radius)
+    .filter((s) => (q.stores?.length ? q.stores.includes(s.store.id) : s.store.distance_km <= radius))
     .sort((a, b) => a.store.distance_km - b.store.distance_km)
 }
 
@@ -234,7 +275,9 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
     search: (q, o = {}, signal) =>
       wait(
         () => {
-          const words = fold(q).split(/\s+/).filter(Boolean)
+          const typed = fold(q).split(/\s+/).filter(Boolean)
+          // The real API finds the nearest word by itself; the sample knows one mistake.
+          const words = typed.map((w) => (w === 'pini' ? 'fini' : w))
           if (!words.length) return { results: [] }
           const limit = o.limit ?? 20
           const stores = o.near ? nearStores(o.near).map((s) => s.raw) : STORES
@@ -259,7 +302,7 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
             })
             if (results.length >= limit) break
           }
-          return { results }
+          return words.join() === typed.join() || !results.length ? { results } : { results, corrected: words.join(' ') }
         },
         signal,
         ms,
@@ -304,7 +347,12 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
             })
           }
           similar.sort((a, b) => (a.unit_price ?? a.effective_price) - (b.unit_price ?? b.effective_price))
-          return { product: toProduct(p), prices, similar: similar.slice(0, 6) }
+          const packs = PRODUCTS.filter((x) => p.family && x.family === p.family && x.id !== p.id).map((x) => atBest(x, q))
+          const here = new Set(prices.map((x) => x.store.chain))
+          const elsewhere = p.chains
+            .filter((c) => !here.has(c))
+            .map((c) => ({ chain: c, chain_name: chainName(c), min_price: regularPrice(p, c), max_price: regularPrice(p, c) }))
+          return { product: toProduct(p), prices, similar: similar.slice(0, 6), packs, elsewhere }
         },
         signal,
         ms,
@@ -315,7 +363,7 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
         () => {
           if (req.items.length > MAX_BASKET_ITEMS) throw new ApiError(`Najviše ${MAX_BASKET_ITEMS} artikala.`, 400, 'too_many_items')
           const nameOf = (k: string) => findProduct(k)?.name ?? null // contract: null for an unknown key
-          const baskets = nearStores(req)
+          const baskets = nearStores({ ...req, chains: req.chains?.split(','), stores: req.stores?.split(',').map(Number) })
             .slice(0, req.max_stores ?? 30)
             .map(({ raw, store }) =>
               buildStoreBasket(
@@ -355,6 +403,7 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
         () => {
           const offers: Offer[] = []
           for (const p of PRODUCTS) {
+            if (q.category && categoryOf(p) !== q.category) continue
             let best: Offer | null = null
             for (const { raw, store } of nearStores(q, q.chains)) {
               const row = priceRow(p, raw)
@@ -374,6 +423,54 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
           }
           offers.sort((a, b) => b.percent_off - a.percent_off)
           return { offers: offers.slice(0, q.limit ?? 40) }
+        },
+        signal,
+        ms,
+      ),
+
+    nearest: (key, chain, from, signal) =>
+      wait(
+        () => {
+          const p = mustFind(key)
+          return {
+            stores: nearStores({ ...from, radius_km: 30 }, [chain])
+              .map(({ raw, store }) => ({ store, row: priceRow(p, raw) }))
+              .filter((x) => x.row != null)
+              .slice(0, 5)
+              .map(({ store, row }) => ({ store, price: row!.price, special_price: row!.special_price, effective_price: row!.effective_price })),
+          }
+        },
+        signal,
+        ms,
+      ),
+
+    products: (keys, q, signal) =>
+      wait(() => ({ products: keys.map((k) => ({ k, p: findProduct(k) })).filter((x) => x.p).map(({ k, p }) => ({ ...atBest(p!, q), asked: k })) }), signal, ms),
+
+    categories: (signal) =>
+      wait(
+        () => {
+          const departments: { name: string; categories: { code: string; name: string; products: number }[] }[] = []
+          for (const [dep, code, name] of SAMPLE_CATEGORIES) {
+            const products = PRODUCTS.filter((p) => categoryOf(p) === code).length
+            const d = departments.find((x) => x.name === dep)
+            if (d) d.categories.push({ code, name, products })
+            else departments.push({ name: dep, categories: [{ code, name, products }] })
+          }
+          return { departments }
+        },
+        signal,
+        ms,
+      ),
+
+    categoryProducts: (code, q, signal) =>
+      wait(
+        () => {
+          let products = PRODUCTS.filter((p) => categoryOf(p) === code).map((p) => atBest(p, q)).filter((p) => p.store)
+          if (q.sort === 'discount') products = products.filter((p) => p.regular_price != null)
+          if (q.sort === 'price') products.sort((a, b) => a.min_price! - b.min_price!)
+          if (q.sort === 'unit') products.sort((a, b) => (a.unit_price ?? 1e9) - (b.unit_price ?? 1e9))
+          return { total: products.length, next: null, products }
         },
         signal,
         ms,

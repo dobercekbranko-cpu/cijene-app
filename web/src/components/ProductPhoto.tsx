@@ -27,7 +27,7 @@ export function ProductPicture({ p, className = 'h-16 w-14', large = false }: { 
       alt=""
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`shrink-0 object-contain object-bottom mix-blend-multiply ${className}`}
+      className={`shrink-0 photo object-contain object-bottom mix-blend-multiply ${className}`}
     />
   )
 }

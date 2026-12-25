@@ -63,5 +63,24 @@ class Names(unittest.TestCase):
         self.assertEqual(best.id, 2)
 
 
+
+
+class RealNames(unittest.TestCase):
+    """Names from the chains' price lists that were in the wrong place once."""
+
+    def test_the_main_word_decides(self):
+        want = {"voce": ["JABUKA IDARED", "BANANA II KLASA", "KIWI 1 kg"], "povrce": ["RAJČICA ŠLJIVAR", "KRUMPIR 5 kg"],
+                "sokovi": ["SOK ALOE VERA ANANAS 0,5 l", "SOK JUICY JABUKA NEKTAR 1L"], "kuhinja": ["TACNA DUNJA", "ŠALICE ZA KAVU S TANJURIĆIMA 6/1"],
+                "tijelo": ["PASTA ZA PRANJE RUKU 1 kg"], "tjestenina": ["CETINA KRPICE BR.62 400g"], "kruh": ["KRUH LOVAČKI 500 g BABIĆ"],
+                "riblje-konzerve": ["TUNA KOMADI U BILJNOM ULJU 185 G GIANA"], "meso": ["SVINJSKE KOŽICE", "JUNEĆI BIFTEK 250 g"],
+                "slatki-namazi": ["MED KESTEN 400g MARCOM"], "secer": ["SOL MORSKA SITNA 5KG PVC SOLANA"], "vrt": ["SJEME BLITVA SREBRENOLISNA"],
+                "juhe": ["JUHA U CASI SVINJETINA 62 G RAMEN AJINOMOTO"], "grickalice": ["TORTILJA ČIPS ORIGINAL 110g CHIO"], "caj": ["ČAJ MENTA LIST 80g"]}
+        for code, names in want.items():
+            for n in names:
+                self.assertEqual(c.name_category(c.fold(n) + " "), code, n)
+        for n in ("MLIJEKO NAKON SUNČANJA 400ML AMBRE SOLAIRE", "ROSAL LIP BALM MILK-HONEY 4,5 g", "BOJA ZA JAJA 5/1", "GRANA DEKORATIVNA 73cm"):
+            self.assertNotIn(c.name_category(c.fold(n) + " "), ("mlijeko", "jaja", "sir"), n)
+
+
 if __name__ == "__main__":
     unittest.main()

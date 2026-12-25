@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useApp } from '../state/AppState'
 import { findTowns } from '../lib/towns'
 import type { Place } from '../api'
+import { askPosition } from '../lib/gps'
 import { RADIUS_MAX_KM, RADIUS_MIN_KM } from '../lib/geo'
 import { PinIcon } from './bits'
 
@@ -49,29 +50,15 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
   const matches = found.q === q ? found.places : []
   const searching = q.length >= 2 && found.q !== q
 
-  function useGps() {
-    if (!('geolocation' in navigator)) {
-      setGps({ busy: false, error: 'Ovaj uređaj ne daje lokaciju. Upišite mjesto ili odaberite na karti.' })
-      return
-    }
+  async function useGps() {
     setGps({ busy: true, error: null })
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, label: 'Moja lokacija', source: 'gps' })
-        setGps({ busy: false, error: null })
-        onClose()
-      },
-      (err) => {
-        setGps({
-          busy: false,
-          error:
-            err.code === err.PERMISSION_DENIED
-              ? 'Pristup lokaciji je odbijen. Dopustite ga u postavkama uređaja ili upišite mjesto.'
-              : 'Lokacija trenutno nije dostupna. Upišite mjesto ili odaberite na karti.',
-        })
-      },
-      { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60 * 1000 },
-    )
+    try {
+      setPlace({ ...(await askPosition()), label: 'Moja lokacija', source: 'gps' })
+      setGps({ busy: false, error: null })
+      onClose()
+    } catch (e) {
+      setGps({ busy: false, error: (e as Error).message })
+    }
   }
 
   return (
@@ -163,6 +150,10 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
         >
           Odaberi točku na karti
         </button>
+
+        <Link to="/moje-trgovine" onClick={onClose} className="flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
+          Uspoređuj samo lance ili trgovine koje odaberem
+        </Link>
 
         <div>
           <label htmlFor={radiusId} className="flex items-baseline justify-between font-semibold">

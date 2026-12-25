@@ -15,7 +15,7 @@ type State = 'starting' | 'looking' | 'refused' | 'failed'
  * someone opens this. Every state is spoken: people who cannot see the picture still know whether
  * the camera is on, and the phone buzzes when a code is read.
  */
-export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (code: string) => void }) {
+export function ScanDialog({ open, onClose, onCode, card = false }: { open: boolean; onClose: () => void; onCode: (code: string) => void; /** A loyalty card: any kind of barcode, not only products. */ card?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [state, setState] = useState<State>('starting')
@@ -42,7 +42,7 @@ export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: 
         ])
         if (ended || !video.current) return
         const hints = new Map<number, unknown>([
-          [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A]],
+          [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, ...(card ? [BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF] : [])]],
           [DecodeHintType.TRY_HARDER, true],
         ])
         const reader = new BrowserMultiFormatOneDReader(hints)
@@ -50,7 +50,7 @@ export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: 
           { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } },
           video.current,
           (result, _err, c) => {
-            const code = result && productCode(result.getText())
+            const code = result && (card ? result.getText() : productCode(result.getText()))
             if (!code || ended) return
             ended = true
             c.stop()
@@ -72,7 +72,7 @@ export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: 
       ended = true
       stop?.()
     }
-  }, [open])
+  }, [open, card])
 
   return (
     <dialog
@@ -91,9 +91,9 @@ export function ScanDialog({ open, onClose, onCode }: { open: boolean; onClose: 
         <p role="status" className={state === 'refused' || state === 'failed' ? 'text-miss' : 'text-ink-soft'}>
           {state === 'starting' && 'Uključujem kameru…'}
           {state === 'looking' &&
-            'Kamera je uključena. Držite proizvod dvadesetak centimetara od telefona i polako ga okrećite dok telefon ne zavibrira.'}
-          {state === 'refused' && 'Pristup kameri je odbijen. Dopustite ga u postavkama preglednika ili upišite broj ispod barkoda u tražilicu.'}
-          {state === 'failed' && 'Kamera se ne može uključiti. Upišite broj ispod barkoda u tražilicu.'}
+            `Kamera je uključena. Držite ${card ? 'karticu' : 'proizvod'} dvadesetak centimetara od telefona i polako ga okrećite dok telefon ne zavibrira.`}
+          {state === 'refused' && 'Pristup kameri je odbijen. Dopustite ga u postavkama preglednika ili upišite broj ispod barkoda.'}
+          {state === 'failed' && 'Kamera se ne može uključiti. Upišite broj ispod barkoda.'}
         </p>
         <button type="button" onClick={onClose} className="min-h-12 rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
           Zatvori

@@ -36,8 +36,9 @@ export interface StoreOut {
   price_date: string | null;
 }
 
-/** CTE "near": stores with a known location within the radius (optionally some chains only). */
-function nearCte(sql: Sql, p: Place, chains: string[] | null = null) {
+/** CTE "near": stores with a known location within the radius (optionally some chains only), or
+ *  exactly the shops the person picked, however far they are. */
+function nearCte(sql: Sql, p: Place, chains: string[] | null = p.chains) {
   return sql`
   near AS (
     SELECT s.id, s.chain_code, s.price_group_id, s.type, s.address, s.city,
@@ -50,7 +51,9 @@ function nearCte(sql: Sql, p: Place, chains: string[] | null = null) {
          (SELECT ST_SetSRID(ST_MakePoint(${p.lon}::float8, ${p.lat}::float8), 4326)::geography AS g) pt
     WHERE s.location IS NOT NULL
       AND coalesce(s.geocode_level, 'address') IN ('address', 'street', 'town')
-      AND ST_DWithin(s.location, pt.g, ${p.radiusKm * 1000}::float8)
+      AND ${p.stores
+        ? sql`s.id = ANY(string_to_array(${p.stores.join(",")}, ',')::int[])`
+        : sql`ST_DWithin(s.location, pt.g, ${p.radiusKm * 1000}::float8)`}
       ${chains ? sql`AND s.chain_code = ANY(string_to_array(${chains.join(",")}, ','))` : sql``}
   )`;
 }
@@ -142,13 +145,15 @@ function storeOut(r: any): StoreOut {
 function productSelect(sql: Sql) {
   return sql`p.id AS pid, p.name AS p_name, p.brand AS p_brand, p.gtin AS p_gtin,
              p.similar_group_id AS p_group, sg.label AS p_group_label, p.sold_by_weight AS p_per_kg,
-             p.size_amount::float8 AS p_size_amount, p.size_unit AS p_size_unit, pq.quantity AS p_quantity, pq.unit AS p_unit,
+             p.size_amount::float8 AS p_size_amount, p.size_unit AS p_size_unit,
+             p.family_id AS p_family, p.pack_count AS p_pack_count, cg.code AS p_category, pq.quantity AS p_quantity, pq.unit AS p_unit,
              img.image_url, img.thumb_url, img.source AS image_source, img.licence AS image_licence,
              img.source_page AS image_page`;
 }
 function productJoins(sql: Sql) {
   return sql`
     LEFT JOIN similar_groups sg ON sg.id = p.similar_group_id
+    LEFT JOIN categories cg ON cg.id = p.cat
     LEFT JOIN LATERAL (SELECT quantity, unit FROM chain_items
                        WHERE product_id = p.id ORDER BY chain_code, id LIMIT 1) pq ON true
     LEFT JOIN LATERAL (SELECT image_url, thumb_url, source, licence, source_page
@@ -192,6 +197,9 @@ function productOut(r: any) {
     similar_group_label: tidyLabel(r.p_group_label ?? null, r.p_name),
     per_kg: !!r.p_per_kg,
     unit_price_per: unitPricePer(r.p_per_kg, r.p_size_unit),
+    family: r.p_family ? `f:${r.p_family}` : null,
+    pack_count: r.p_pack_count ?? null,
+    category: r.p_category ?? null,
   };
 }
 
@@ -255,6 +263,7 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 // category (about half its items, checked 5 Dec 2026); for the rest, words in the folded name
 // (lowercase, no č/ć/š/ž/đ) decide. "sun" and "krema za" alone are avoided: they catch Capri-Sun,
 // "u sun. ulju" (sunflower oil) and "krema za kolače" (checked on all names of 3 Dec 2026).
+export const FIRST_NON_FOOD = 110; // categories.id: hygiene, household, pets, other (catalog.py)
 export const NON_FOOD_CATEGORIES = ["KOZMETIKA", "SREDSTVA ZA ČIŠĆENJE", "PROIZVODI ZA KUĆANSTVO", "TOALETNE POTREPŠTINE"];
 export const NON_FOOD_WORDS = [
   "za suncan", "nakon sun", "poslije sun", String.raw`posl\.? ?sun`, String.raw`\mza sun\.`, "sun kiss", "sun care", "sunlove", String.raw`\mspf`,
@@ -322,6 +331,48 @@ const otherNames = (words: string[]) =>
   words.length === 1 ? OTHER_NAMES.find(([re]) => re.test(words[0]))?.[1] ?? null : null;
 
 export async function search(sql: Sql, words: string[], chains: string[] | null, limit: number, place: Place | null) {
+  const results = await searchExactly(sql, words, chains, limit, place);
+  if (results.length || (words.length === 1 && /\d{5}/.test(words[0]))) return { results };
+  const fixed = await correct(sql, words);
+  return fixed ? { results: await searchExactly(sql, fixed, chains, limit, place), corrected: fixed.join(" ") } : { results };
+}
+
+/** Nothing found: the nearest words that products are named by ("pini mini" -> "fini mini"), or
+ *  the same search without the word that no product has. Null when nothing helps. */
+async function correct(sql: Sql, words: string[]): Promise<string[] | null> {
+  const typed = words.slice(0, 4);
+  const near = await sql`
+    SELECT w.i::int AS i, c.word, c.d::int AS d
+    FROM jsonb_array_elements_text(${JSON.stringify(typed)}::text::jsonb) WITH ORDINALITY AS w(word, i)
+    CROSS JOIN LATERAL (
+      SELECT s.word, s.n, levenshtein(s.word, w.word) AS d FROM search_words s
+      WHERE length(w.word) BETWEEN 3 AND 20 AND length(s.word) BETWEEN length(w.word) - 2 AND length(w.word) + 2
+        AND levenshtein_less_equal(s.word, w.word, CASE WHEN length(w.word) <= 5 THEN 1 ELSE 2 END) <= CASE WHEN length(w.word) <= 5 THEN 1 ELSE 2 END
+      ORDER BY d, s.n DESC LIMIT 6
+    ) c`;
+  // Every way of replacing words, fewest changed letters first.
+  let ways: { words: string[]; cost: number }[] = [{ words: [], cost: 0 }];
+  typed.forEach((w, k) => {
+    const options = [{ word: w, d: 0 }, ...near.filter((r: any) => r.i === k + 1 && r.d > 0).map((r: any) => ({ word: r.word as string, d: r.d as number }))];
+    ways = ways.flatMap((s) => options.filter((o) => !s.words.includes(o.word) && (o.word === w || !typed.includes(o.word)))
+      .map((o) => ({ words: [...s.words, o.word], cost: s.cost + o.d })));
+  });
+  // Without one of the words: after every correction.
+  if (typed.length > 1)
+    ways.push(...typed.map((_, k) => ({ words: typed.filter((_, j) => j !== k), cost: 10 })),
+              ...ways.filter((w) => w.cost > 0 && w.cost <= 2).flatMap((w) => typed.map((_, k) => ({ words: w.words.filter((_, j) => j !== k), cost: 12 + w.cost }))));
+  const tries = ways.filter((w) => w.cost > 0 && w.words.join("").length >= 3).sort((a, b) => a.cost - b.cost).slice(0, 60);
+  if (!tries.length) return null;
+  const counts = await sql`${sql`UNION ALL`.join(tries.map((t, k) => sql`
+    (SELECT ${k}::int AS k, count(*)::int AS n FROM (SELECT 1 FROM chain_items ci
+     WHERE ${sql`AND`.join(t.words.map((w) => sql`ci.search_name LIKE ${"%" + likeEscape(stem(w)) + "%"}`))} LIMIT 200) x)`))}`;
+  const best = counts.filter((r: any) => r.n > 0)
+    .map((r: any) => ({ ...tries[r.k], n: r.n as number }))
+    .sort((a: any, b: any) => a.cost - b.cost || b.n - a.n)[0];
+  return best ? best.words : null;
+}
+
+async function searchExactly(sql: Sql, words: string[], chains: string[] | null, limit: number, place: Place | null) {
   const full = words.join(" ");
   const stems = words.map(stem);
   const other = otherNames(words);
@@ -404,7 +455,7 @@ export async function search(sql: Sql, words: string[], chains: string[] | null,
     -- call a body lotion just "MLIJEKO LACTOUREA 400ml" while another says "mlijeko za tijelo".
     keys AS (
       SELECT g.k, g.starts, g.sim, g.hit_name, g.hit_brand, g.hit_quantity, g.hit_unit,
-             CASE WHEN g.nonfood OR coalesce(nc.nonfood, false) THEN 2 WHEN g.good AND NOT coalesce(nc.flavour, false) AND NOT coalesce(nc.minor, false) THEN 0 ELSE 1 END AS level,
+             CASE WHEN coalesce(pw.cat >= ${FIRST_NON_FOOD}, g.nonfood OR coalesce(nc.nonfood, false)) THEN 2 WHEN g.good AND NOT coalesce(nc.flavour, false) AND NOT coalesce(nc.minor, false) THEN 0 ELSE 1 END AS level,
              g.sim + CASE WHEN g.starts THEN 0.15 ELSE 0 END + 0.25 * (coalesce(nc.n, 1) - 1)
                -- Fresh food sold by weight and named by the word ("Jabuka crvena", "Krumpir mladi"):
                -- each chain sells its own, so without this, apple juice sold by all four wins.
@@ -412,7 +463,7 @@ export async function search(sql: Sql, words: string[], chains: string[] | null,
                -- Konzum's large restaurant packs ("... GASTRO") after the usual shop sizes.
                - CASE WHEN g.hit_name ILIKE '%gastro%' THEN 0.8 ELSE 0 END AS score
       FROM grouped g
-      LEFT JOIN LATERAL (SELECT sold_by_weight AS w FROM products WHERE id = g.k) pw ON true
+      LEFT JOIN LATERAL (SELECT sold_by_weight AS w, cat FROM products WHERE id = g.k) pw ON true
       LEFT JOIN LATERAL (
         SELECT count(DISTINCT chain_code) AS n,
                bool_or(coalesce(category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
@@ -426,13 +477,26 @@ export async function search(sql: Sql, words: string[], chains: string[] | null,
       ORDER BY 8, 9 DESC, g.k  -- 8 = level, 9 = score
       LIMIT ${limit}
     ),
+    -- The same thing in other pack sizes stands right after the best placed one.
+    ranked AS (
+      SELECT k.k, row_number() OVER (ORDER BY k.level, k.score DESC, k.k) AS place, p.family_id
+      FROM keys k LEFT JOIN products p ON p.id = k.k
+    ),
+    shown AS (
+      SELECT r.k, min(r.place) OVER (PARTITION BY coalesce(r.family_id, -r.place)) AS place, r.place AS own FROM ranked r
+      UNION ALL
+      SELECT p.id, f.place, 1000 + p.id
+      FROM (SELECT family_id, min(place) AS place FROM ranked WHERE family_id IS NOT NULL GROUP BY 1) f
+      JOIN products p ON p.family_id = f.family_id
+      WHERE NOT EXISTS (SELECT 1 FROM ranked r WHERE r.k = p.id)
+    ),
     cand AS (
       SELECT k.k, ci.id AS item_id, ci.chain_code
-      FROM keys k JOIN chain_items ci ON ci.product_id = k.k
+      FROM shown k JOIN chain_items ci ON ci.product_id = k.k
       WHERE k.k > 0 ${inChains}
       UNION ALL
       SELECT k.k, ci.id, ci.chain_code
-      FROM keys k JOIN chain_items ci ON ci.id = -k.k
+      FROM shown k JOIN chain_items ci ON ci.id = -k.k
       WHERE k.k < 0
     ),
     ${priceCtes},
@@ -444,14 +508,15 @@ export async function search(sql: Sql, words: string[], chains: string[] | null,
     )
     SELECT k.k, k.hit_name, k.hit_brand, k.hit_quantity, k.hit_unit, kc.chains,
            pr.min_price, pr.max_price, ${productSelect(sql)}
-    FROM keys k
+    FROM shown s
+    LEFT JOIN keys k0 ON k0.k = s.k
+    CROSS JOIN LATERAL (SELECT s.k, k0.hit_name, k0.hit_brand, k0.hit_quantity, k0.hit_unit) k
     JOIN key_chains kc ON kc.k = k.k
     LEFT JOIN price_range pr ON pr.k = k.k
     LEFT JOIN products p ON p.id = k.k
     ${productJoins(sql)}
-    ORDER BY k.level, k.score DESC, k.k`;
-  return {
-    results: rows.map((r: any) => {
+    ORDER BY s.place, s.own, k.k`;
+  return rows.map((r: any) => {
       const base =
         r.k > 0
           ? productOut(r)
@@ -469,15 +534,17 @@ export async function search(sql: Sql, words: string[], chains: string[] | null,
               similar_group_label: null,
               per_kg: false,
               unit_price_per: null,
+              family: null,
+              pack_count: null,
+              category: null,
             };
-      return { ...base, chains: r.chains, min_price: r.min_price, max_price: r.max_price };
-    }),
-  };
+    return { ...base, chains: r.chains, min_price: r.min_price, max_price: r.max_price };
+  });
 }
 
 // ---------------------------------------------------------------- stores near
 
-export async function storesNear(sql: Sql, p: Place, chains: string[] | null = null): Promise<StoreOut[]> {
+export async function storesNear(sql: Sql, p: Place, chains: string[] | null = p.chains): Promise<StoreOut[]> {
   const rows = await sql`
     WITH ${nearCte(sql, p, chains)}
     SELECT n.*, c.name AS chain_name
@@ -567,6 +634,186 @@ export async function productPrices(sql: Sql, pid: number, p: Place) {
       a.store.distance_km - b.store.distance_km ||
       a.store.id - b.store.id,
   );
+}
+
+/** Chains that sell the product, but in no shop of the comparison, with their prices anywhere. */
+export async function elsewhere(sql: Sql, pid: number, near: string[]) {
+  const rows = await sql`
+    SELECT ci.chain_code AS chain, ch.name AS chain_name,
+           min(coalesce(g.special_price, g.price))::float8 AS min_price, max(coalesce(g.special_price, g.price))::float8 AS max_price
+    FROM chain_items ci JOIN chains ch ON ch.code = ci.chain_code
+    JOIN group_prices g ON g.item_id = ci.id
+    WHERE ci.product_id = ${pid}::int AND coalesce(g.special_price, g.price) > 0
+      AND NOT ci.chain_code = ANY(string_to_array(${near.join(",")}, ','))
+      AND EXISTS (SELECT 1 FROM stores s WHERE s.price_group_id = g.group_id)
+    GROUP BY 1, 2 ORDER BY 3, 2`;
+  return rows.map((r: any) => ({ chain: r.chain, chain_name: r.chain_name, min_price: r.min_price, max_price: r.max_price }));
+}
+
+/** How far to look for a chain's closest shop. */
+const NEAREST_MAX_KM = 150;
+
+/** The closest shops of one chain that have the product, with its price there. A shop known only
+ *  by its town may be anywhere in it, so it counts as 5 km farther. */
+export async function nearest(sql: Sql, pid: number, chain: string, p: Place, limit: number) {
+  const rows = await sql`
+    WITH ${productCand(sql, pid)},
+    pt AS MATERIALIZED (SELECT ST_SetSRID(ST_MakePoint(${p.lon}::float8, ${p.lat}::float8), 4326)::geography AS g),
+    near AS MATERIALIZED (
+      SELECT s.id, s.chain_code, s.price_group_id, s.type, s.address, s.city,
+             ST_Y(s.location::geometry)::float8 AS lat, ST_X(s.location::geometry)::float8 AS lon,
+             (ST_Distance(s.location, pt.g) / 1000.0)::float8 AS distance_km,
+             coalesce(s.geocode_level, 'address') AS location_precision, s.last_seen::text AS price_date
+      FROM stores s, pt
+      WHERE s.chain_code = ${chain} AND s.location IS NOT NULL
+        AND coalesce(s.geocode_level, 'address') IN ('address', 'street', 'town')
+        AND ST_DWithin(s.location, pt.g, ${NEAREST_MAX_KM * 1000}::float8)
+        AND EXISTS (SELECT 1 FROM cand c JOIN chain_items ci ON ci.id = c.item_id
+                    WHERE c.chain_code = s.chain_code AND on_list(s.listed, ci.pos)
+                      AND NOT coalesce(on_list(s.sold_out, ci.pos), false))
+      ORDER BY ST_Distance(s.location, pt.g) + CASE WHEN s.geocode_level = 'town' THEN 5000 ELSE 0 END, s.id
+      LIMIT ${limit}
+    ), ${pricedCtes(sql)}
+    SELECT DISTINCT ON (n.distance_km + CASE WHEN n.location_precision = 'town' THEN 5 ELSE 0 END, n.id)
+           n.*, ch.name AS chain_name, pr.price, pr.special_price, pr.available
+    FROM priced pr JOIN near n ON n.id = pr.store_id JOIN chains ch ON ch.code = n.chain_code
+    WHERE pr.available
+    ORDER BY n.distance_km + CASE WHEN n.location_precision = 'town' THEN 5 ELSE 0 END, n.id, coalesce(pr.special_price, pr.price)`;
+  return rows.map((r: any) => ({
+    store: storeOut(r),
+    price: r.price,
+    special_price: r.special_price,
+    effective_price: r.special_price ?? r.price,
+  }));
+}
+
+/** Each product at its best nearby: price, the nearest shop with that price, chains that have it.
+ *  In the order given; products no nearby shop has come back with store null and, if asked, the
+ *  lowest price anywhere. */
+export async function atBest(sql: Sql, pids: number[], p: Place) {
+  if (!pids.length) return [];
+  const rows = await sql`
+    WITH want AS (
+      SELECT v::int AS pid, i FROM unnest(string_to_array(${pids.join(",")}, ',')) WITH ORDINALITY AS u(v, i)
+    ),
+    cand AS (
+      SELECT ci.id AS item_id, ci.chain_code, pp.id AS product_id, pp.sold_by_weight, pp.size_amount, pp.size_unit
+      FROM want w JOIN products pp ON pp.id = w.pid JOIN chain_items ci ON ci.product_id = pp.id
+    ),
+    ${nearCte(sql, p)}, ${pricedCtes(sql)},
+    per_store AS (
+      SELECT c.product_id, c.chain_code, pr.store_id, pr.price, pr.special_price, pr.best_price_30,
+             coalesce(pr.special_price, pr.price)::float8 AS eff, ${perUnit(sql)} AS per_unit
+      FROM cand c JOIN priced pr ON pr.item_id = c.item_id WHERE pr.available
+    ),
+    best AS (
+      SELECT DISTINCT ON (x.product_id) x.*
+      FROM per_store x JOIN near n ON n.id = x.store_id
+      ORDER BY x.product_id, x.eff, (n.location_precision = 'town'), n.distance_km, n.id
+    ),
+    spread AS (
+      SELECT product_id, max(eff)::float8 AS max_price, count(DISTINCT store_id)::int AS stores,
+             to_jsonb(array_agg(DISTINCT chain_code ORDER BY chain_code)) AS chains
+      FROM per_store GROUP BY 1
+    ),
+    away AS (
+      SELECT c.product_id, min(coalesce(g.special_price, g.price))::float8 AS low
+      FROM cand c JOIN group_prices g ON g.item_id = c.item_id
+      WHERE NOT EXISTS (SELECT 1 FROM best b WHERE b.product_id = c.product_id)
+        AND EXISTS (SELECT 1 FROM stores s WHERE s.price_group_id = g.group_id)
+      GROUP BY 1
+    )
+    SELECT b.price, b.special_price, b.best_price_30, b.eff, b.per_unit, sp.max_price, sp.stores, sp.chains, aw.low AS away_low,
+           n.*, ch.name AS chain_name, ${productSelect(sql)}
+    FROM want w
+    JOIN products p ON p.id = w.pid
+    LEFT JOIN best b ON b.product_id = p.id
+    LEFT JOIN spread sp ON sp.product_id = p.id
+    LEFT JOIN away aw ON aw.product_id = p.id
+    LEFT JOIN near n ON n.id = b.store_id
+    LEFT JOIN chains ch ON ch.code = n.chain_code
+    ${productJoins(sql)}
+    ORDER BY w.i`;
+  return rows.map((r: any) => {
+    const special = r.eff !== null && r.special_price !== null && r.special_price < r.price;
+    return {
+      ...productOut(r),
+      min_price: r.eff ?? null,
+      max_price: r.max_price ?? null,
+      regular_price: special ? r.price : null,
+      on_special: r.special_price !== null && r.special_price !== undefined,
+      weak: r.special_price !== null && r.best_price_30 !== null && r.best_price_30 < r.special_price - 0.005,
+      unit_price: r.eff !== null && r.per_unit !== null ? round2(r.per_unit) : null,
+      piece_price: r.eff !== null && r.p_pack_count ? round2(r.eff / r.p_pack_count) : null,
+      stores: r.stores ?? 0,
+      chains: r.chains ?? [],
+      store: r.eff !== null ? storeOut(r) : null,
+      price_elsewhere: r.away_low ?? null,
+    };
+  });
+}
+
+/** The same product in other pack sizes, smallest first. */
+export async function packs(sql: Sql, pid: number, p: Place) {
+  const ids = await sql`
+    SELECT o.id FROM products me JOIN products o ON o.family_id = me.family_id AND o.id <> me.id
+    WHERE me.id = ${pid}::int ORDER BY o.size_amount, o.id LIMIT 10`;
+  return atBest(sql, ids.map((r: any) => r.id), p);
+}
+
+// ---------------------------------------------------------------- categories
+
+export async function categories(sql: Sql) {
+  const rows = await sql`SELECT id, department, code, name, products FROM categories WHERE products > 0 ORDER BY id`;
+  const departments: { name: string; categories: { code: string; name: string; products: number }[] }[] = [];
+  for (const r of rows as any[]) {
+    let d = departments.find((x) => x.name === r.department);
+    if (!d) departments.push((d = { name: r.department, categories: [] }));
+    d.categories.push({ code: r.code, name: r.name, products: r.products });
+  }
+  return { departments };
+}
+
+export type BrowseSort = "popular" | "price" | "unit" | "discount";
+
+/** Products looked at in one category: those the most chains sell. */
+const BROWSE_POOL = 1500;
+
+/**
+ * A category's products that nearby shops sell, a page at a time. The order comes from the price
+ * lists nearby shops share; then the page's products are priced shop by shop like everywhere else.
+ */
+export async function browse(sql: Sql, code: string, p: Place, sort: BrowseSort, offset: number, limit: number) {
+  const order =
+    sort === "price" ? sql`eff, chains_n DESC`
+    : sort === "unit" ? sql`per_unit NULLS LAST, chains_n DESC`
+    : sort === "discount" ? sql`off DESC, chains_n DESC`
+    : sql`chains_n DESC`;
+  const rows = await sql`
+    WITH ${nearCte(sql, p)},
+    grp AS MATERIALIZED (SELECT DISTINCT price_group_id AS group_id, chain_code FROM near WHERE price_group_id IS NOT NULL),
+    pool AS MATERIALIZED (
+      SELECT p.id, p.chains_n, p.sold_by_weight, p.size_amount, p.size_unit
+      FROM products p WHERE p.cat = (SELECT id FROM categories WHERE code = ${code})
+      ORDER BY p.chains_n DESC, p.id LIMIT ${BROWSE_POOL}
+    ),
+    offer AS (
+      SELECT c.id, c.chains_n, min(coalesce(g.special_price, g.price)) AS eff,
+             min(CASE WHEN c.sold_by_weight THEN coalesce(g.special_price, g.price)
+                      WHEN c.size_amount > 0 THEN coalesce(g.special_price, g.price)
+                           * CASE WHEN c.size_unit IN ('g', 'ml') THEN 1000 ELSE 1 END / c.size_amount END) AS per_unit,
+             max(CASE WHEN g.special_price < g.price AND g.special_price > 0.2 * g.price THEN 1 - g.special_price / g.price ELSE 0 END) AS off
+      FROM pool c
+      JOIN chain_items ci ON ci.product_id = c.id
+      JOIN grp ON grp.chain_code = ci.chain_code
+      JOIN group_prices g ON g.group_id = grp.group_id AND g.item_id = ci.id
+      GROUP BY 1, 2
+      ${sort === "discount" ? sql`HAVING max(CASE WHEN g.special_price < g.price AND g.special_price > 0.2 * g.price THEN 1 ELSE 0 END) = 1` : sql``}
+    )
+    SELECT id, count(*) OVER ()::int AS total FROM offer ORDER BY ${order}, id OFFSET ${offset} LIMIT ${limit}`;
+  const products = await atBest(sql, rows.map((r: any) => r.id), p);
+  // A shared price list can hold a product that the shops nearby do not have.
+  return { total: rows[0]?.total ?? 0, next: rows.length === limit ? offset + limit : null, products: products.filter((x) => x.store) };
 }
 
 /** Similar products cheaper per kg/l/piece than this share of the group's typical (median)
@@ -751,7 +998,7 @@ export function keepEveryChain<T extends { store: { chain: string } }>(ranked: T
  * Offers come from the price lists many stores share; each is shown at the nearest store that
  * lists the product at exactly that price. Over 80% off is almost always a unit mix-up: left out.
  */
-export async function offers(sql: Sql, place: Place, chains: string[] | null, limit: number) {
+export async function offers(sql: Sql, place: Place, chains: string[] | null, limit: number, category: string | null = null) {
   const rows = await sql`
     WITH ${nearCte(sql, place, chains)},
     grp AS (SELECT DISTINCT price_group_id AS group_id FROM near WHERE price_group_id IS NOT NULL),
@@ -770,13 +1017,16 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
     best AS (
       SELECT DISTINCT ON (ci.product_id) ci.product_id, l.group_id, l.item_id, ci.pos, l.special_price, l.regular,
              l.best_price_30, 1 - l.special_price / l.regular AS off,
-             CASE WHEN coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
+             CASE WHEN op.cat >= ${FIRST_NON_FOOD} THEN 2
+                  WHEN op.cat IS NOT NULL THEN 0
+                  WHEN coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
                     OR ci.search_name ~ ${NON_FOOD_WORDS} THEN 2
                   WHEN ci.category <> '' OR op.sold_by_weight OR op.size_unit IN ('g', 'ml') THEN 0
                   ELSE 1 END AS nonfood
       FROM listed l JOIN chain_items ci ON ci.id = l.item_id JOIN products op ON op.id = ci.product_id
       WHERE ci.product_id IS NOT NULL AND l.regular > 0
         AND l.special_price / l.regular BETWEEN 0.2 AND 0.95
+        ${category ? sql`AND op.cat = (SELECT id FROM categories WHERE code = ${category})` : sql``}
       ORDER BY ci.product_id, off DESC, l.group_id
     ),
     top AS (

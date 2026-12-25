@@ -97,7 +97,7 @@ function Chart({ series, all, days, nameOf }: { series: HistorySeries[]; all: nu
         {all > series.length && `Prikazano je ${series.length} lanaca koji su danas najjeftiniji. `}
         {summary}
       </p>
-      <div role="img" aria-label={`Grafikon kretanja cijene, približno. ${summary}`} className="mt-2 h-56 w-full">
+      <div role="img" aria-label={`Grafikon kretanja cijene, približno. ${summary}`} className="stay-light mt-2 h-56 w-full rounded-lg bg-white">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
             <CartesianGrid stroke="#d3dce3" vertical={false} />

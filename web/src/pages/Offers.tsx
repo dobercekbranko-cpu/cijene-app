@@ -14,9 +14,11 @@ export default function OffersPage() {
   const { api, meta } = useApp()
   const near = useNear()
   const [chain, setChain] = useState('')
+  const [category, setCategory] = useState('')
+  const categories = useAsync((s) => api.categories(s), [])
   const state = useAsync(
-    near ? (s) => api.offers({ ...near, limit: 40, chains: chain ? [chain] : undefined }, s) : null,
-    [near?.lat, near?.lon, near?.radius_km, chain],
+    near ? (s) => api.offers({ ...near, limit: 60, chains: chain ? [chain] : near.chains, category: category || undefined }, s) : null,
+    [near?.id, chain, category],
   )
   const add = useAddToBasket()
   const list = state.status === 'done' ? state.value.offers : []
@@ -43,6 +45,24 @@ export default function OffersPage() {
               <option key={c.code} value={c.code}>
                 {c.name}
               </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {categories.status === 'done' && categories.value.departments.length > 0 && (
+        <label className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
+          Vrsta
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className="min-h-12 grow rounded-lg border-2 border-ink bg-card px-3 font-normal">
+            <option value="">Sve vrste</option>
+            {categories.value.departments.map((d) => (
+              <optgroup key={d.name} label={d.name}>
+                {d.categories.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

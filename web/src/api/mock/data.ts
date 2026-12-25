@@ -64,6 +64,9 @@ export interface MockProduct {
   /** Similar-product group "g:<id>", or null. Organic, lactose-free and diet versions never join a normal group. */
   group: string | null
   per_kg?: boolean
+  /** Same product in other pack sizes. */
+  family?: string
+  pack_count?: number
   /** File in public/sample/ (a drawing, not a retailer photo). */
   image?: string
   /** Chains running a special price right now, with the discount share (0.2 = 20%). */
@@ -134,6 +137,9 @@ export const PRODUCTS: MockProduct[] = [
   { id: 124, ean: '3858882400014', name: 'Barilla špageti br. 5 500 g', brand: 'Barilla', quantity: '500', unit: 'g', base: 1.79, chains: ALL, group: null, specials: { lidl: 0.1 } },
   { id: 125, ean: '3850103002247', name: 'Solana Pag morska sol 1 kg', brand: 'Solana Pag', quantity: '1', unit: 'kg', base: 0.89, chains: BIG3, group: null },
   { id: 126, ean: '3850151222100', name: 'Podravka ajvar blagi 350 g', brand: 'Podravka', quantity: '350', unit: 'g', base: 3.19, chains: ALL, group: null },
+  // One product in two pack sizes.
+  { id: 142, ean: '3850104260012', name: 'Fini Mini noodles goveđi okus 75 g', brand: 'Podravka', quantity: '75', unit: 'g', base: 0.65, chains: ALL, group: null, family: 'f:142' },
+  { id: 143, ean: '3850104260029', name: 'Fini Mini noodles goveđi okus 5x75 g', brand: 'Podravka', quantity: '375', unit: 'g', base: 1.89, chains: ['spar', 'kaufland'], group: null, family: 'f:142', pack_count: 5 },
   // Weighed goods.
   { id: 130, ean: null, name: 'Banane, 1 kg', brand: null, quantity: '1', unit: 'kg', base: 1.49, chains: ALL, group: null, per_kg: true },
   { id: 131, ean: null, name: 'Jabuke Idared, 1 kg', brand: null, quantity: '1', unit: 'kg', base: 1.29, chains: ['konzum', 'lidl'], group: null, per_kg: true },

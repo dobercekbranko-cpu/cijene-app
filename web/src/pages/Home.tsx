@@ -7,15 +7,18 @@ import { ChainName, ErrorNote, PageTitle, PriceFigure, ShelfTag, Spinner } from 
 import { AddButton } from '../components/AddButton'
 import { useAddToBasket } from '../components/AddToBasket'
 import { ProductPicture } from '../components/ProductPhoto'
+import { Categories } from '../components/Categories'
+import { perPiece } from '../components/PackList'
 import { ScanDialog, canScan } from '../components/ScanDialog'
 import { pickOffers } from '../lib/pickOffers'
-import type { SearchResult } from '../api'
+import type { SearchResponse, SearchResult } from '../api'
 
 const SUGGESTIONS = ['mlijeko', 'kava', 'jaja', 'kruh', 'ulje', 'čokolada', 'voda', 'brašno']
 
 export default function Home() {
-  const { api } = useApp()
+  const { api, data, setSettings } = useApp()
   const near = useNear()
+  const recent = data?.settings.recent ?? []
   const [params, setParams] = useSearchParams()
   const [text, setText] = useState(params.get('q') ?? '')
   const [query, setQuery] = useState(text)
@@ -43,10 +46,19 @@ export default function Home() {
 
   const results = useAsync(
     query.length >= 2 ? (s) => api.search(query, { limit: 50, near: near ?? undefined }, s) : null,
-    [query, near?.lat, near?.lon, near?.radius_km],
+    [query, near?.id],
   )
 
   const searching = query.length >= 2
+
+  // A search that found something and stayed on the screen for a while is worth keeping.
+  const found = results.status === 'done' && results.value.results.length > 0
+  useEffect(() => {
+    if (!found || query.length < 3 || /^\d+$/.test(query)) return
+    const t = setTimeout(() => setSettings((s) => ({ recent: [query, ...(s.recent ?? []).filter((r) => r !== query && !query.startsWith(r))].slice(0, 8) })), 2000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, query])
 
   return (
     <div className="flex flex-col gap-6">
@@ -80,8 +92,8 @@ export default function Home() {
           </div>
         </form>
         {!searching && (
-          <ul aria-label="Često se traži" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-            {SUGGESTIONS.map((s) => (
+          <ul aria-label={recent.length ? 'Zadnje pretrage i često traženo' : 'Često se traži'} className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+            {[...recent, ...SUGGESTIONS.filter((s) => !recent.includes(s))].slice(0, 12).map((s) => (
               <li key={s} className="shrink-0">
                 <button type="button" onClick={() => setText(s)} className="min-h-11 rounded-lg border border-line bg-card px-3.5 font-semibold hover:border-sea hover:text-sea">
                   {s}
@@ -105,6 +117,7 @@ export default function Home() {
       ) : (
         <>
           <OfferShelf />
+          <Categories />
           <Nearby />
         </>
       )}
@@ -116,7 +129,7 @@ export default function Home() {
 function OfferShelf() {
   const { api } = useApp()
   const near = useNear()
-  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 100 }, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 100 }, s) : null, [near?.id])
   if (state.status === 'error' || (state.status === 'done' && state.value.offers.length === 0)) return null
   const offers = state.status === 'done' ? pickOffers(state.value.offers) : null
   return (
@@ -168,7 +181,7 @@ function OfferShelf() {
 function Nearby() {
   const { api, meta } = useApp()
   const near = useNear()
-  const stores = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.lat, near?.lon, near?.radius_km])
+  const stores = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.id])
   if (stores.status !== 'done') return null
   const n = stores.value.stores.length
   const chains = new Set(stores.value.stores.map((s) => s.chain)).size
@@ -202,7 +215,7 @@ function BarcodeIcon() {
   )
 }
 
-function Results({ state, query }: { state: ReturnType<typeof useAsync<{ results: SearchResult[] }>>; query: string }) {
+function Results({ state, query }: { state: ReturnType<typeof useAsync<SearchResponse>>; query: string }) {
   const add = useAddToBasket()
   if (state.status === 'loading' || state.status === 'idle') return <Spinner label="Tražim…" />
   if (state.status === 'error') return <ErrorNote message={state.message} />
@@ -213,6 +226,11 @@ function Results({ state, query }: { state: ReturnType<typeof useAsync<{ results
       <h2 id="res-h" className="h-part mb-2" aria-live="polite">
         {list.length === 0 ? elsewhere.length ? 'Ništa u vašem krugu' : `Nema proizvoda za „${query}”` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini`}
       </h2>
+      {state.value.corrected && (
+        <p className="-mt-1 mb-2 text-ink-soft">
+          Nema ničega za „{query}”. Prikazujemo rezultate za <strong className="text-ink">„{state.value.corrected}”</strong>.
+        </p>
+      )}
       {list.length === 0 && elsewhere.length === 0 && (
         <p className="text-ink-soft">{/^\d{8,14}$/.test(query) ? 'Taj barkod nije u cjenicima lanaca koje pratimo. Pokušajte nazivom proizvoda.' : 'Pokušajte kraćim nazivom ili samo markom, npr. „Dukat”, ili povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.'}</p>
       )}
@@ -270,6 +288,11 @@ function ResultRow({ r, onAdd }: { r: SearchResult; onAdd: ReturnType<typeof use
           ) : (
             <span className="mt-1 text-sm text-ink-soft">
               {r.chains.length} {plural(r.chains.length, 'lanac', 'lanca', 'lanaca')}, dalje od vas
+            </span>
+          )}
+          {perPiece(r.min_price, r.pack_count) && (
+            <span className="num text-sm font-semibold">
+              Pakiranje od {r.pack_count} kom, {perPiece(r.min_price, r.pack_count)}
             </span>
           )}
         </span>

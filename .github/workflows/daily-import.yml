@@ -105,13 +105,14 @@ jobs:
         run: python geocode_stores.py 800
 
       - name: Match products, rebuild similar groups and look up photos
-        # Only new or changed products are matched (about 30 s); photos come from Open Food
+        # Only new or changed products are matched (about 30 s); names, categories, packs and groups
+        # are worked out anew from all names (about 12 minutes); photos come from Open Food
         # Facts at most 1 request per second, up to 1,000 a day, stopping after 20 minutes
         # (their answers are often slow; the rest waits for the next day). -u shows progress live.
         if: ${{ !cancelled() && !inputs.clean_only }}
-        timeout-minutes: 35
+        timeout-minutes: 60
         run: |
-          python -u match_products.py run
+          python -u match_products.py run --regroup
           [ "$QUICK" = true ] || python -u product_photos.py fill --limit 1000 --max-minutes 20
         env:
           QUICK: ${{ inputs.quick }}

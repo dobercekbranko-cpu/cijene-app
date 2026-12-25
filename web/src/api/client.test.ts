@@ -79,7 +79,7 @@ describe('HTTP client', () => {
   it('asks for offers nearby (v1.2)', async () => {
     const fetchFn = vi.fn(async () => jsonResponse({ offers: [] }))
     await createHttpApi('https://x.test/api/v1', fetchFn as unknown as typeof fetch).offers({ lat: 1, lon: 2, radius_km: 3, chains: ['spar'], limit: 10 })
-    expect(urlOf(fetchFn, 0)).toBe('https://x.test/api/v1/offers?lat=1&lon=2&radius_km=3&limit=10&chains=spar')
+    expect(urlOf(fetchFn, 0)).toBe('https://x.test/api/v1/offers?lat=1&lon=2&radius_km=3&chains=spar&limit=10')
   })
 
   it('turns a network failure into a friendly error', async () => {

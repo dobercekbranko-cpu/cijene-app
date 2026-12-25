@@ -22,6 +22,7 @@
   --color-miss: #b42318;
   --color-miss-wash: #fdecea;
   --color-ok: #1e7a4c;
+  --color-tag-ink: #102a43; /* writing on yellow, the same in the dark look */
 
   --font-sans: 'Sofia Sans Variable', 'Segoe UI', system-ui, sans-serif;
   /* Shelf labels everywhere in Europe are set in narrow, heavy figures. Headings share the voice. */
@@ -31,6 +32,43 @@
 :root {
   color-scheme: light;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* The dark look: the same shop in the evening. Yellow labels stay yellow; "white" is the writing on
+   a colored button, so it turns dark where the button turns light. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-paper: #0d1820;
+  --color-card: #15242e;
+  --color-ink: #e9f0f4;
+  --color-ink-soft: #adbdc8;
+  --color-line: #2c3f4b;
+  --color-sea: #58c4d8;
+  --color-sea-dark: #86d8e7;
+  --color-sea-wash: #18343d;
+  --color-miss: #ff9487;
+  --color-miss-wash: #3b1f1d;
+  --color-ok: #74d3a0;
+  --color-white: #06212a;
+}
+/* A piece that stays light in the dark look: charts and photos made for white paper. */
+:root[data-theme='dark'] .stay-light {
+  color-scheme: light;
+  --color-paper: #eff3f4;
+  --color-card: #ffffff;
+  --color-ink: #102a43;
+  --color-ink-soft: #4a5d70;
+  --color-line: #d5dee3;
+  --color-sea: #0a6c80;
+  --color-sea-dark: #07505f;
+  --color-sea-wash: #e3f1f3;
+  --color-white: #ffffff;
+  color: var(--color-ink);
+}
+:root[data-theme='dark'] .photo {
+  mix-blend-mode: normal;
+  background: #fff;
+  border-radius: 4px;
 }
 
 html {
@@ -114,7 +152,7 @@ h1[tabindex='-1']:focus {
 .shelf-tag {
   display: inline-flex;
   background: var(--color-tag);
-  color: var(--color-ink);
+  color: var(--color-tag-ink);
   border-radius: 3px;
   padding: 0.2em 0.24em 0.18em;
   box-shadow:
@@ -127,10 +165,17 @@ h1[tabindex='-1']:focus {
   height: 0.7rem;
   background: linear-gradient(#f4f8f9, #ccd7dc 22%, #b4c3ca 72%, #8b9da7);
 }
+:root[data-theme='dark'] .rail {
+  background: linear-gradient(#5b7280, #46606e 22%, #33505f 72%, #1f3440);
+}
 /* Rows that stand on a shelf of their own. */
 .on-shelf {
   background: linear-gradient(#e9eff1, #c3cfd5 45%, #98a9b2) bottom / 100% 5px no-repeat, var(--color-card);
   padding-bottom: 5px;
+}
+
+:root[data-theme='dark'] .on-shelf {
+  background: linear-gradient(#4f6775, #3a5361 45%, #233944) bottom / 100% 5px no-repeat, var(--color-card);
 }
 
 /* A white strip from edge to edge of the phone. */

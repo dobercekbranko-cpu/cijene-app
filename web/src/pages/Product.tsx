@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
@@ -8,16 +9,19 @@ import { HistoryChart } from '../components/HistoryChart'
 import { PhotoCredit, ProductPicture } from '../components/ProductPhoto'
 import { GroupedStores } from '../components/StoreGroups'
 import { groupStores, type StoreGroup } from '../lib/groupStores'
+import { ClosestButton, ClosestShopDialog, type ChainChoice } from '../components/ClosestShop'
+import { FollowButton } from '../components/FollowButton'
+import { PackList, perPiece } from '../components/PackList'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { useAddToBasket } from '../components/AddToBasket'
-import type { Product, ProductPricesResponse, SimilarProduct, StorePrice } from '../api'
+import type { ChainElsewhere, Product, ProductPricesResponse, SimilarProduct, StorePrice } from '../api'
 
 export default function ProductPage() {
   const { key = '' } = useParams()
   const { api } = useApp()
   const near = useNear()
   const navigate = useNavigate()
-  const state = useAsync(near ? (s) => api.productPrices(key, near, s) : null, [key, near?.lat, near?.lon, near?.radius_km])
+  const state = useAsync(near ? (s) => api.productPrices(key, near, s) : null, [key, near?.id])
 
   return (
     <div className="flex flex-col gap-5">
@@ -35,6 +39,9 @@ export default function ProductPage() {
 function Loaded({ data }: { data: ProductPricesResponse }) {
   const { product, prices } = data
   const similar = data.similar ?? []
+  const packs = data.packs ?? []
+  const elsewhere = data.elsewhere ?? []
+  const [closest, setClosest] = useState<ChainChoice | null>(null)
   const near = useNear()
   const size = formatSize(product.quantity, product.unit)
   const best = prices[0]
@@ -53,14 +60,17 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
         </div>
         <div aria-hidden="true" className="rail" />
         {best ? (
-          <BestPrice best={best} product={product} count={prices.length} />
+          <BestPrice best={best} product={product} count={prices.length} onClosest={setClosest} />
         ) : (
           <div className="px-4 py-5">
             <h2 className="h-part">Nema ga u blizini</h2>
             <p className="mt-1.5">
-              Nijedna trgovina u krugu od {near?.radius_km} km nema ovaj proizvod u cjeniku. Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana
-              {similar.length > 0 ? ' ili pogledajte slične proizvode ispod.' : '.'}
+              {near?.stores || near?.chains
+                ? 'Nijedna trgovina koju ste odabrali nema ovaj proizvod u cjeniku.'
+                : `Nijedna trgovina u krugu od ${near?.radius_km} km nema ovaj proizvod u cjeniku.`}{' '}
+              {elsewhere.length > 0 ? 'Ispod su lanci koji ga imaju.' : 'Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.'}
             </p>
+            <FollowButton productKey={product.key} name={product.name} size={size} price={null} className="mt-3 w-full" />
           </div>
         )}
       </div>
@@ -70,21 +80,73 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
           <h2 id="all-h" className="h-part mb-2">
             {prices.length === 1 ? 'Samo jedna trgovina ga ima' : `Cijene u ${prices.length} ${plural(prices.length, 'trgovini', 'trgovine', 'trgovina')}`}
           </h2>
+          <PriceRange prices={prices} />
           <ol className="band-list divide-y divide-line">
-            {groups.map((g) => (
-              <PriceRow key={g.first.store.id} g={g} cheapest={g.first.available && g.first.effective_price === best.effective_price} />
+            {groups.map((g, i) => (
+              <PriceRow
+                key={g.first.store.id}
+                g={g}
+                cheapest={g.first.available && g.first.effective_price === best.effective_price}
+                // Once per chain, at its best price.
+                onClosest={groups.findIndex((x) => x.first.store.chain === g.first.store.chain) === i ? setClosest : undefined}
+              />
             ))}
           </ol>
         </section>
       )}
 
+      <PackList product={product} best={best} packs={packs} />
+      {elsewhere.length > 0 && <Elsewhere chains={elsewhere} narrowed={!!(near?.stores || near?.chains)} onClosest={setClosest} />}
       {similar.length > 0 && <SimilarList items={similar} />}
+      <ClosestShopDialog productKey={product.key} productName={product.name} chain={closest} onClose={() => setClosest(null)} />
       <PhotoCredit p={product} />
     </>
   )
 }
 
-function BestPrice({ best, product, count }: { best: StorePrice; product: Product; count: number }) {
+/** Lowest, average and highest price, when they differ. */
+function PriceRange({ prices }: { prices: StorePrice[] }) {
+  const all = prices.filter((p) => p.available).map((p) => p.effective_price)
+  if (all.length < 3) return null
+  const low = Math.min(...all)
+  const high = Math.max(...all)
+  if (low === high) return <p className="-mt-1 mb-2 text-ink-soft">Svugdje ista cijena.</p>
+  const mean = Math.round((all.reduce((a, b) => a + b, 0) / all.length) * 100) / 100
+  return (
+    <p className="-mt-1 mb-2 text-ink-soft">
+      Od <span className="num font-semibold text-ink">{formatEur(low)}</span> do <span className="num font-semibold text-ink">{formatEur(high)}</span>, u prosjeku{' '}
+      <span className="num font-semibold text-ink">{formatEur(mean)}</span>.
+    </p>
+  )
+}
+
+/** Chains that sell it, but not in the shops being compared. */
+function Elsewhere({ chains, narrowed, onClosest }: { chains: ChainElsewhere[]; narrowed: boolean; onClosest: (c: ChainChoice) => void }) {
+  return (
+    <section aria-labelledby="else-h">
+      <h2 id="else-h" className="h-part">
+        Imaju ga i drugi lanci
+      </h2>
+      <p className="mb-2 mt-1 text-ink-soft">{narrowed ? 'Nisu među trgovinama koje ste odabrali ili su dalje od vas.' : 'U vašem krugu nemaju trgovinu s ovim proizvodom.'}</p>
+      <ul className="band-list divide-y divide-line">
+        {chains.map((c) => (
+          <li key={c.chain} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5">
+            <span>
+              <ChainName code={c.chain} name={c.chain_name} className="text-lg" />
+              <span className="block text-sm text-ink-soft">
+                {c.max_price > c.min_price ? 'od ' : ''}
+                <span className="num font-semibold text-ink">{formatEur(c.min_price)}</span>
+              </span>
+            </span>
+            <ClosestButton chain={{ code: c.chain, name: c.chain_name }} onOpen={onClosest} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function BestPrice({ best, product, count, onClosest }: { best: StorePrice; product: Product; count: number; onClosest: (c: ChainChoice) => void }) {
   const { data, setItemQty } = useApp()
   const add = useAddToBasket()
   const inList = data?.list.items.find((i) => i.key === product.key)
@@ -118,6 +180,11 @@ function BestPrice({ best, product, count }: { best: StorePrice; product: Produc
         {best.unit_price != null && (
           <>
             <span className="num font-semibold text-ink">{formatEur(best.unit_price)}</span> {unitPerLabel(best.unit_price_per, product.unit)}.{' '}
+          </>
+        )}
+        {perPiece(best.effective_price, product.pack_count) && (
+          <>
+            U pakiranju je {product.pack_count} kom, <span className="num font-semibold text-ink">{perPiece(best.effective_price, product.pack_count)}</span>.{' '}
           </>
         )}
         {best.anchor_price != null && (
@@ -160,6 +227,10 @@ function BestPrice({ best, product, count }: { best: StorePrice; product: Produc
             Dodaj u košaricu
           </button>
         )}
+        <div className="mt-2.5 flex flex-wrap gap-2.5 [&>*]:grow">
+          <ClosestButton chain={{ code: best.store.chain, name: best.store.chain_name }} onOpen={onClosest} className="min-h-12 justify-center" />
+          <FollowButton productKey={product.key} name={product.name} size={size} price={best.effective_price} />
+        </div>
       </div>
       {add.message && (
         <p role="alert" className="mt-2 text-miss">
@@ -171,10 +242,11 @@ function BestPrice({ best, product, count }: { best: StorePrice; product: Produc
   )
 }
 
-function PriceRow({ g, cheapest }: { g: StoreGroup<StorePrice>; cheapest: boolean }) {
+function PriceRow({ g, cheapest, onClosest }: { g: StoreGroup<StorePrice>; cheapest: boolean; onClosest?: (c: ChainChoice) => void }) {
   const p = g.first
   return (
-    <li className="flex items-start gap-3 px-4 py-3">
+    <li className="px-4 py-3">
+      <div className="flex items-start gap-3">
       <GroupedStores first={p.store} others={g.others.map((o) => o.store)} />
       <div className="flex flex-col items-end text-right">
         {cheapest ? <ShelfTag amount={p.effective_price} size="sm" /> : <PriceFigure amount={p.effective_price} />}
@@ -191,6 +263,8 @@ function PriceRow({ g, cheapest }: { g: StoreGroup<StorePrice>; cheapest: boolea
           </p>
         )}
       </div>
+      </div>
+      {onClosest && <ClosestButton chain={{ code: p.store.chain, name: p.store.chain_name }} onOpen={onClosest} className="mt-1.5" />}
     </li>
   )
 }

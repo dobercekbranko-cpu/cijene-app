@@ -287,6 +287,21 @@ CREATE TABLE IF NOT EXISTS products (
   similar_group_id int REFERENCES similar_groups(id) ON DELETE SET NULL,
   created        date NOT NULL DEFAULT current_date
 );
+-- What all chains' names together say (match_products.py, store_catalog):
+ALTER TABLE products ADD COLUMN IF NOT EXISTS cat smallint;        -- catalog.CATEGORIES
+ALTER TABLE products ADD COLUMN IF NOT EXISTS family_id int;       -- same thing in other pack sizes; NULL = none
+ALTER TABLE products ADD COLUMN IF NOT EXISTS pack_count smallint; -- 5 for 5x75 g; NULL = not a multipack
+ALTER TABLE products ADD COLUMN IF NOT EXISTS chains_n smallint;   -- how many chains list it
+CREATE INDEX IF NOT EXISTS products_cat_idx ON products (cat, chains_n DESC) WHERE cat IS NOT NULL;
+CREATE INDEX IF NOT EXISTS products_family_idx ON products (family_id) WHERE family_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS categories (  -- catalog.CATEGORIES; products = how many are in it now
+  id smallint PRIMARY KEY, department text NOT NULL, code text NOT NULL UNIQUE, name text NOT NULL, products int NOT NULL DEFAULT 0
+);
+-- Words that product names use, with how many chain items use them: for finding the word that a
+-- mistyped one was meant to be ("pini" -> "fini").
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+CREATE TABLE IF NOT EXISTS search_words (word text PRIMARY KEY, n int NOT NULL);
 CREATE INDEX IF NOT EXISTS products_similar_idx ON products (similar_group_id) WHERE similar_group_id IS NOT NULL;
 
 ALTER TABLE chain_items ADD COLUMN IF NOT EXISTS product_id int REFERENCES products(id);

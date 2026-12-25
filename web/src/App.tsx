@@ -11,14 +11,20 @@ import Me from './pages/Me'
 const ProductPage = lazy(() => import('./pages/Product'))
 const OffersPage = lazy(() => import('./pages/Offers'))
 const SharedListPage = lazy(() => import('./pages/SharedList'))
+const CategoryPage = lazy(() => import('./pages/Category'))
+const FollowedPage = lazy(() => import('./pages/Followed'))
+const MyShopsPage = lazy(() => import('./pages/MyShops'))
+const InShopPage = lazy(() => import('./pages/InShop'))
+const CardsPage = lazy(() => import('./pages/Cards'))
+const SpendingPage = lazy(() => import('./pages/Spending'))
 const MapPage = lazy(() => import('./pages/MapPage'))
 
-const TITLES: Record<string, string> = { '/': 'Traži', '/kosarica': 'Košarica', '/karta': 'Karta', '/akcije': 'Akcije', '/ja': 'Moji podaci' }
+const TITLES: Record<string, string> = { '/': 'Traži', '/kosarica': 'Košarica', '/karta': 'Karta', '/akcije': 'Akcije', '/ja': 'Moje', '/pracenje': 'Praćeni proizvodi', '/moje-trgovine': 'Moje trgovine', '/kartice': 'Kartice vjernosti', '/potrosnja': 'Potrošnja', '/u-trgovini': 'U trgovini' }
 
 function DocumentTitle() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const t = TITLES[pathname] ?? (pathname.startsWith('/proizvod/') ? 'Proizvod' : pathname.startsWith('/popis/') ? 'Podijeljeni popis' : null)
+    const t = TITLES[pathname] ?? (pathname.startsWith('/proizvod/') ? 'Proizvod' : pathname.startsWith('/popis/') ? 'Podijeljeni popis' : pathname.startsWith('/odjel/') ? 'Odjel' : null)
     document.title = t ? `${t} – Cijene` : 'Cijene'
     window.scrollTo(0, 0)
   }, [pathname])
@@ -52,6 +58,12 @@ export default function App() {
               <Route path="/popis/:popis" element={<SharedListPage />} />
               <Route path="/karta" element={<MapPage />} />
               <Route path="/ja" element={<Me />} />
+              <Route path="/odjel/:code" element={<CategoryPage />} />
+              <Route path="/pracenje" element={<FollowedPage />} />
+              <Route path="/moje-trgovine" element={<MyShopsPage />} />
+              <Route path="/u-trgovini" element={<InShopPage />} />
+              <Route path="/kartice" element={<CardsPage />} />
+              <Route path="/potrosnja" element={<SpendingPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

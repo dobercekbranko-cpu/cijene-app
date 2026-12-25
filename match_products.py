@@ -556,6 +556,7 @@ VARIANT_WORDS = {
     "uht": {"uht", "trajno", "trajni"},
     "goat/sheep": {"kozje", "kozji", "kozja", "kozjeg", "ovcje", "ovciji", "ovcji", "ovcja",
                    "bivolje", "bivolji"},
+    "plant": {"beyond", "vegan", "veganski", "veganska", "vegansko", "veggie", "vegi", "vegetarijanski", "vegetarijanska", "biljni", "biljna", "plant"},
     "diet": {"light", "lagani", "lagan", "lagano", "zero", "dijet", "dijetalni", "fit", "protein",
              "proteinski", "proteinska", "high", "0kcal"},
     "free range": {"slobodnog", "slobodni", "slobodan", "freerange"},
@@ -957,7 +958,7 @@ def catalog_offline(d, n):
     for k in random.sample(wide, min(40, len(wide))):
         others = sorted({it.name for it in items_of[k]} - {reps[k].name})
         print(f"  {reps[k].name}   <=   " + " ; ".join(others[:5]))
-    fam = catalog.families(reps, items_of)
+    fam = catalog.families(reps, items_of, cats=cats)
     groups = defaultdict(list)
     for k, f_ in fam.items():
         groups[f_].append(k)
@@ -1184,11 +1185,67 @@ def group_label(it, feat):
     return " ".join(sorted(feat[0]) + variants + nums + [size])[:120]
 
 
+WORD_MIN = 5   # a word in fewer chain items than this is as likely a typing error itself
+
+
+def store_catalog(conn, cur, items_of, reps, pieces, cats):
+    """What all the names together say about each product: its name, brand, size, pieces in the
+    pack, category, number of chains, and family (the same thing in other pack sizes; the
+    family's number is its lowest product id). Only products that changed are written, and many
+    changes go in portions with a VACUUM between, so that the table does not double in size."""
+    fam = catalog.families(reps, items_of, cats=cats)
+    cur.execute("""CREATE TEMP TABLE cat_tmp (id int PRIMARY KEY, name text, brand text, size_amount numeric(12,3),
+                   size_unit text, sold_by_weight boolean, cat smallint, family_id int, pack_count smallint, chains_n smallint)""")
+    with cur.copy("COPY cat_tmp FROM STDIN") as cp:
+        for k, r in reps.items():
+            cp.write_row((k, r.name, r.brand or None, round(r.size[1], 3) if r.size else None, r.size[0] if r.size else None,
+                          r.weighed, catalog.CAT_ID.get(cats[k]), fam.get(k), pieces[k] if pieces[k] > 1 else None,
+                          len({it.chain for it in items_of[k]})))
+    cols = "name, brand, size_amount, size_unit, sold_by_weight, cat, family_id, pack_count, chains_n"
+    mine, new = (", ".join(f"{a}.{c}" for c in cols.split(", ")) for a in "pt")
+    cur.execute(f"""DELETE FROM cat_tmp t USING products p WHERE p.id = t.id AND ({mine}) IS NOT DISTINCT FROM ({new})""")
+    cur.execute("SELECT count(*), min(id), max(id) FROM cat_tmp")
+    n, lo, hi = cur.fetchone()
+    step = 40_000
+    while n and lo <= hi:
+        cur.execute(f"UPDATE products p SET ({cols}) = ROW({new}) FROM cat_tmp t WHERE p.id = t.id AND t.id >= %s AND t.id < %s",
+                    (lo, lo + step))
+        conn.commit()
+        if n > step:
+            conn.autocommit = True
+            cur.execute("VACUUM products")
+            conn.autocommit = False
+        lo += step
+    cur.execute("DROP TABLE cat_tmp")
+    count = Counter(cats.values())
+    cur.executemany("""INSERT INTO categories (id, department, code, name, products) VALUES (%s, %s, %s, %s, %s)
+                       ON CONFLICT (id) DO UPDATE SET department = EXCLUDED.department, code = EXCLUDED.code,
+                         name = EXCLUDED.name, products = EXCLUDED.products
+                       WHERE categories IS DISTINCT FROM EXCLUDED""",
+                    [(i, dep, code, name, count[code]) for i, dep, code, name in catalog.CATEGORIES])
+    words = Counter(w for its in items_of.values() for it in its for w in set(re.findall(r"[a-z]{3,20}", fold(it.name))))
+    cur.execute("CREATE TEMP TABLE words_tmp (word text PRIMARY KEY, n int) ON COMMIT DROP")
+    with cur.copy("COPY words_tmp FROM STDIN") as cp:
+        for w, c in words.items():
+            if c >= WORD_MIN:
+                cp.write_row((w, c))
+    cur.execute("DELETE FROM search_words s WHERE NOT EXISTS (SELECT 1 FROM words_tmp t WHERE t.word = s.word)")
+    # A count that moved a little changes nothing for the search.
+    cur.execute("""INSERT INTO search_words SELECT word, n FROM words_tmp ON CONFLICT (word) DO UPDATE SET n = EXCLUDED.n
+                   WHERE abs(search_words.n - EXCLUDED.n) > 0.3 * search_words.n""")
+    conn.commit()
+    print(f"product facts: {n:,} products changed; {sum(1 for c in cats.values() if c):,} of {len(cats):,} have a category; "
+          f"{len(fam):,} in {len(set(fam.values())):,} pack families; {sum(1 for p in pieces.values() if p > 1):,} multipacks")
+
+
 def regroup(conn, cur, items, by_id):
     """Rebuild the similar-product groups from all products, keeping group ids stable: a new
     group takes the id of the old group most of its products were in (users' lists keep g:<id>)."""
     t0 = dt.datetime.now()
-    reps, chains_of = product_reps(items)
+    vocab = SimilarVocab(items)
+    items_of, reps, pieces, feats, cats = view(items, lambda it: it.product_id, vocab)
+    chains_of = {k: {it.chain for it in v} for k, v in items_of.items()}
+    store_catalog(conn, cur, items_of, reps, pieces, cats)
     cur.execute("SELECT kind, item_id, candidate_item_id, status FROM product_match_review "
                 "WHERE kind = 'similar' AND status <> 'open' ORDER BY id")
     rejected, accepted = set(), {}
@@ -1213,8 +1270,8 @@ def regroup(conn, cur, items, by_id):
         amount = 1000 if it and it.weighed else (it.size[1] if it and it.size else None)
         if pr and amount:
             unit_price[pid] = float(pr) / amount
-    group, proposals, feats = build_similar(reps, SimilarVocab(items), rejected, accepted, chains_of,
-                                            unit_price)
+    group, proposals, feats = build_similar(reps, vocab, rejected, accepted, chains_of,
+                                            unit_price, feats=feats, cats=cats)
     members = defaultdict(list)
     for k, seed in group.items():
         members[seed].append(k)

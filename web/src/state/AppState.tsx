@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type CijeneApi, type MatchMode, type MetaResponse, type ProductKey } from '../api'
 import { addToList, removeFromList, setMatch, setQty, MAX_BASKET_ITEMS, type ListItem, type NewListItem } from '../lib/basket'
+import { applyTheme } from '../lib/theme'
 import { clampRadius } from '../lib/geo'
-import { ProfileStore, type DeviceData, type PlaceSetting } from '../storage/profileStore'
+import { newId, newList, ProfileStore, type DeviceData, type PlaceSetting, type ProfileSettings, type ShoppingList } from '../storage/profileStore'
 
 interface AppState {
   api: CijeneApi
@@ -20,6 +21,20 @@ interface AppState {
   removeItem(key: ProductKey): void
   clearList(): void
   replaceList(items: ListItem[]): void
+  /** Tick an item off in the shop, or back. */
+  setItemDone(key: ProductKey, done: boolean): void
+  /** Untick everything. */
+  resetDone(): void
+  openList(id: string): void
+  /** Makes an empty list and opens it. */
+  createList(name: string): void
+  renameList(name: string): void
+  /** Deletes the open list; the last one is only emptied. */
+  deleteOpenList(): void
+  /** Followed products, own shops, cards, spending and the like. */
+  setSettings(change: Partial<ProfileSettings> | ((s: ProfileSettings) => Partial<ProfileSettings>)): void
+  /** Follow a product's price, or stop. */
+  toggleFollow(p: { key: ProductKey; name: string; size: string | null; price: number | null }): void
   markNoticeSeen(): void
   deleteDeviceData(): Promise<void>
 }
@@ -57,7 +72,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const update = useCallback((fn: (d: DeviceData) => DeviceData, save: 'list' | 'settings') => {
     setData((prev) => {
       if (!prev) return prev
-      const next = fn(prev)
+      const changed = fn(prev)
+      const next = changed.list === prev.list ? changed : { ...changed, lists: changed.lists.map((l) => (l.id === changed.list.id ? changed.list : l)) }
       const store = storeRef.current
       if (store) {
         const p = save === 'list' ? store.saveList(next.list) : store.saveSettings(next.settings)
@@ -66,6 +82,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       return next
     })
   }, [])
+
+  const theme = data?.settings.theme ?? 'auto'
+  useEffect(() => (data ? applyTheme(theme) : undefined), [theme, data != null]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const value = useMemo<AppState>(
     () => ({
@@ -100,6 +119,43 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       clearList: () => update((d) => ({ ...d, list: { ...d.list, items: [], updatedAt: new Date().toISOString() } }), 'list'),
       replaceList: (items) =>
         update((d) => ({ ...d, list: { ...d.list, items: items.slice(0, MAX_BASKET_ITEMS), updatedAt: new Date().toISOString() } }), 'list'),
+      setItemDone: (key, done) =>
+        update((d) => ({ ...d, list: { ...d.list, items: d.list.items.map((i) => (i.key === key ? { ...i, done } : i)) } }), 'list'),
+      resetDone: () => update((d) => ({ ...d, list: { ...d.list, items: d.list.items.map((i) => ({ ...i, done: false })) } }), 'list'),
+      openList: (id) => {
+        const d = data
+        if (!d || !d.lists.some((l) => l.id === id)) return
+        storeRef.current?.openList(d.profile.id, id).catch(() => {})
+        setData((prev) => (prev ? { ...prev, list: prev.lists.find((l) => l.id === id) ?? prev.list } : prev))
+      },
+      createList: (name) => {
+        if (!data) return
+        const list: ShoppingList = newList(data.profile.id, name.trim().slice(0, 40) || 'Novi popis')
+        storeRef.current?.openList(data.profile.id, list.id).catch(() => {})
+        update((d) => ({ ...d, list, lists: [...d.lists, list] }), 'list')
+      },
+      renameList: (name) => update((d) => ({ ...d, list: { ...d.list, name: name.trim().slice(0, 40) || d.list.name } }), 'list'),
+      deleteOpenList: () => {
+        if (!data) return
+        const rest = data.lists.filter((l) => l.id !== data.list.id)
+        if (!rest.length) {
+          update((d) => ({ ...d, list: { ...d.list, items: [], updatedAt: new Date().toISOString() } }), 'list')
+          return
+        }
+        storeRef.current?.deleteList(data.list.id).catch(() => {})
+        storeRef.current?.openList(data.profile.id, rest[0].id).catch(() => {})
+        setData((prev) => (prev ? { ...prev, lists: rest, list: rest[0] } : prev))
+      },
+      setSettings: (change) =>
+        update((d) => ({ ...d, settings: { ...d.settings, ...(typeof change === 'function' ? change(d.settings) : change) } }), 'settings'),
+      toggleFollow: (p) =>
+        update((d) => {
+          const now = d.settings.followed ?? []
+          const followed = now.some((f) => f.key === p.key)
+            ? now.filter((f) => f.key !== p.key)
+            : [{ ...p, addedAt: new Date().toISOString() }, ...now].slice(0, MAX_FOLLOWED)
+          return { ...d, settings: { ...d.settings, followed } }
+        }, 'settings'),
       markNoticeSeen: () =>
         update((d) => ({ ...d, settings: { ...d.settings, localDataNoticeSeenAt: new Date().toISOString() } }), 'settings'),
       deleteDeviceData: async () => {
@@ -115,12 +171,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
+/** As many as the API prices in one question. */
+export const MAX_FOLLOWED = 60
+
 function memoryOnlyData(): DeviceData {
   const now = new Date().toISOString()
+  const list = newList(newId('memory'), 'Moja košarica')
   return {
     profile: { id: 'memory', kind: 'anonymous', createdAt: now, linkedAccount: null },
     settings: { profileId: 'memory', place: { lat: 45.8131, lon: 15.9775, label: 'Zagreb, centar', source: 'default' }, radiusKm: 3, localDataNoticeSeenAt: null },
-    list: { id: 'memory', profileId: 'memory', name: 'Moja košarica', items: [], updatedAt: now },
+    list,
+    lists: [list],
   }
 }
 
@@ -130,9 +191,21 @@ export function useApp(): AppState {
   return v
 }
 
-/** The place and radius every search uses. */
+/** The place, radius and choice of shops every search uses. id changes when any of them does. */
 export function useNear() {
   const { data } = useApp()
   const s = data?.settings
-  return s ? { lat: s.place.lat, lon: s.place.lon, radius_km: s.radiusKm, label: s.place.label, source: s.place.source } : null
+  if (!s) return null
+  const chains = s.compare === 'chains' && s.myChains?.length ? s.myChains : undefined
+  const stores = s.compare === 'stores' && s.myStores?.length ? s.myStores.map((x) => x.id) : undefined
+  return {
+    lat: s.place.lat,
+    lon: s.place.lon,
+    radius_km: s.radiusKm,
+    label: s.place.label,
+    source: s.place.source,
+    chains,
+    stores,
+    id: [s.place.lat, s.place.lon, s.radiusKm, chains?.join(), stores?.join()].join('|'),
+  }
 }

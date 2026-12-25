@@ -36,6 +36,52 @@ export interface ProfileSettings {
   localDataNoticeSeenAt: string | null
   /** Euros an hour of the person's time is worth, for "two stores"; missing or 0 = not counted. */
   timeValue?: number
+  /** What to compare: every nearby shop, only the person's chains, or only their shops. */
+  compare?: 'all' | 'chains' | 'stores'
+  myChains?: string[]
+  myStores?: MyStore[]
+  theme?: Theme
+  /** Products whose price the person follows, newest first. */
+  followed?: Followed[]
+  /** Last searches, newest first. */
+  recent?: string[]
+  cards?: LoyaltyCard[]
+  spending?: Purchase[]
+  /** Euros a month. */
+  budget?: number
+}
+
+export type Theme = 'auto' | 'light' | 'dark'
+
+export interface MyStore {
+  id: number
+  chain: string
+  chain_name: string
+  address: string
+  city: string
+}
+
+export interface Followed {
+  key: string
+  name: string
+  size: string | null
+  /** The best nearby price on the day it was added. */
+  price: number | null
+  addedAt: string
+}
+
+export interface LoyaltyCard {
+  id: string
+  name: string
+  code: string
+}
+
+export interface Purchase {
+  id: string
+  /** YYYY-MM-DD */
+  date: string
+  amount: number
+  where: string
 }
 
 export interface ShoppingList {
@@ -44,6 +90,8 @@ export interface ShoppingList {
   name: string
   items: ListItem[]
   updatedAt: string
+  /** Missing on lists made before there could be several. */
+  createdAt?: string
 }
 
 interface CijeneDB extends DBSchema {
@@ -61,15 +109,22 @@ export const DB_VERSION = 2
 
 export const DEFAULT_PLACE: PlaceSetting = { lat: 45.8131, lon: 15.9775, label: 'Zagreb, centar', source: 'default' }
 
-function newId(prefix: string): string {
+export function newId(prefix: string): string {
   const rnd = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2)
   return `${prefix}_${rnd}`
+}
+
+export function newList(profileId: string, name: string, now = new Date()): ShoppingList {
+  return { id: newId('list'), profileId, name, items: [], updatedAt: now.toISOString(), createdAt: now.toISOString() }
 }
 
 export interface DeviceData {
   profile: Profile
   settings: ProfileSettings
+  /** The list that is open. */
   list: ShoppingList
+  /** All the person's lists, the open one included, oldest first. */
+  lists: ShoppingList[]
 }
 
 export class ProfileStore {
@@ -116,14 +171,27 @@ export class ProfileStore {
       settings = { profileId: profile.id, place: DEFAULT_PLACE, radiusKm: RADIUS_DEFAULT_KM, localDataNoticeSeenAt: null }
       await tx.objectStore('settings').put(settings)
     }
-    const lists = await tx.objectStore('lists').index('byProfile').getAll(profile.id)
-    let list = lists[0] ? { ...lists[0], items: lists[0].items.map((i) => normalizeListItem(i)) } : undefined
-    if (!list) {
-      list = { id: newId('list'), profileId: profile.id, name: 'Moja košarica', items: [], updatedAt: now.toISOString() }
+    const lists = (await tx.objectStore('lists').index('byProfile').getAll(profile.id))
+      .map((l) => ({ ...l, items: l.items.map((i) => normalizeListItem(i)) }))
+      .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
+    if (!lists.length) {
+      const list = newList(profile.id, 'Moja košarica', now)
+      lists.push(list)
       await tx.objectStore('lists').put(list)
     }
+    const openId = (await meta.get('openList:' + profile.id))?.value
     await tx.done
-    return { profile, settings, list }
+    return { profile, settings, lists, list: lists.find((l) => l.id === openId) ?? lists[0] }
+  }
+
+  async openList(profileId: string, listId: string): Promise<void> {
+    const db = await this.dbp
+    await db.put('meta', { key: 'openList:' + profileId, value: listId })
+  }
+
+  async deleteList(listId: string): Promise<void> {
+    const db = await this.dbp
+    await db.delete('lists', listId)
   }
 
   async saveSettings(settings: ProfileSettings): Promise<void> {
@@ -151,6 +219,7 @@ export class ProfileStore {
     await tx.objectStore('profiles').delete(profileId)
     const active = await tx.objectStore('meta').get('activeProfileId')
     if (active?.value === profileId) await tx.objectStore('meta').delete('activeProfileId')
+    await tx.objectStore('meta').delete('openList:' + profileId)
     await tx.done
   }
 

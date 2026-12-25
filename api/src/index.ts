@@ -66,6 +66,10 @@ const ok = (c: Context<App>, body: unknown, cacheSeconds = 300) => {
   return c.json(body);
 };
 
+/** lat, lon, radius_km and the person's own choice of chains or shops. */
+const placeOf = (c: Context<App>) =>
+  v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"), { chains: c.req.query("chains"), stores: c.req.query("stores") });
+
 // ---------------------------------------------------------------- endpoints
 
 app.get("/api/v1/meta", async (c) => ok(c, await q.meta(db(c))));
@@ -74,12 +78,12 @@ app.get("/api/v1/search", async (c) => {
   const words = v.searchWords(c.req.query("q"));
   const limit = v.limit(c.req.query("limit"), 20, 50);
   const chains = v.chains(c.req.query("chains"));
-  const place = v.optionalPlace(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const place = v.optionalPlace(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"), { chains: c.req.query("chains"), stores: c.req.query("stores") });
   return ok(c, await q.search(db(c), words, chains, limit, place));
 });
 
 app.get("/api/v1/stores/near", async (c) => {
-  const p = v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const p = placeOf(c);
   const chains = v.chains(c.req.query("chains"));
   return ok(c, { stores: await q.storesNear(db(c), p, chains) });
 });
@@ -90,27 +94,59 @@ app.get("/api/v1/places", async (c) => {
 });
 
 app.get("/api/v1/offers", async (c) => {
-  const p = v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const p = placeOf(c);
   const chains = v.chains(c.req.query("chains"));
   const limit = v.limit(c.req.query("limit"), 40, 100);
-  return ok(c, await q.offers(db(c), p, chains, limit));
+  return ok(c, await q.offers(db(c), p, chains, limit, v.category(c.req.query("category"))));
+});
+
+app.get("/api/v1/categories", async (c) => ok(c, await q.categories(db(c)), 3600));
+
+app.get("/api/v1/categories/:code/products", async (c) => {
+  const p = placeOf(c);
+  const code = v.category(c.req.param("code"))!;
+  const sort = v.sort(c.req.query("sort"));
+  return ok(c, await q.browse(db(c), code, p, sort, v.offset(c.req.query("offset")), v.limit(c.req.query("limit"), 30, 50)));
 });
 
 const notFound = () => new ApiError(404, "product_not_found", "Proizvod nije pronađen.");
 
-app.get("/api/v1/products/:key/prices", async (c) => {
+// Several products at their best nearby price (followed products).
+app.get("/api/v1/products", async (c) => {
+  const p = placeOf(c);
+  const keys = v.productKeys(c.req.query("keys"));
+  const sql = db(c);
+  const found = (await q.resolve(sql, keys)).filter((r) => r.pid !== null);
+  const products = await q.atBest(sql, found.map((r) => r.pid!), p);
+  const asked = new Map(found.map((r) => [`p:${r.pid}`, r.key.key]));
+  return ok(c, { products: products.map((x) => ({ ...x, asked: asked.get(x.key) ?? x.key })) });
+});
+
+app.get("/api/v1/products/:key/nearest", async (c) => {
   const key = v.productKey(c.req.param("key"), false);
-  const p = v.place(c.req.query("lat"), c.req.query("lon"), c.req.query("radius_km"));
+  const p = placeOf(c);
+  const chain = v.chain(c.req.query("chain"));
   const sql = db(c);
   const [r] = await q.resolve(sql, [key]);
   if (r.pid === null) throw notFound();
-  const [product, prices, similar] = await Promise.all([
+  return ok(c, { stores: await q.nearest(sql, r.pid, chain, p, v.limit(c.req.query("limit"), 5, 20)) });
+});
+
+app.get("/api/v1/products/:key/prices", async (c) => {
+  const key = v.productKey(c.req.param("key"), false);
+  const p = placeOf(c);
+  const sql = db(c);
+  const [r] = await q.resolve(sql, [key]);
+  if (r.pid === null) throw notFound();
+  const [product, prices, similar, packs] = await Promise.all([
     q.product(sql, r.pid),
     q.productPrices(sql, r.pid, p),
     r.gid !== null ? q.similarNearby(sql, r.pid, r.gid, p) : Promise.resolve([]),
+    q.packs(sql, r.pid, p),
   ]);
   if (!product) throw notFound();
-  return ok(c, { product, prices, similar });
+  const elsewhere = await q.elsewhere(sql, r.pid, [...new Set(prices.map((x) => x.store.chain))]);
+  return ok(c, { product, prices, similar, packs, elsewhere });
 });
 
 app.get("/api/v1/products/:key/history", async (c) => {
