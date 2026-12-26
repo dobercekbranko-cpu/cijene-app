@@ -34,6 +34,7 @@ import datetime as dt
 import os
 import re
 import sys
+import threading
 import unicodedata
 import zlib
 from collections import Counter, defaultdict
@@ -1006,6 +1007,29 @@ def connect():
     return psycopg.connect(url, prepare_threshold=None)
 
 
+class awake:
+    """Keeps the connection open while Python works out something long: the database hangs up on
+    a session that asks nothing for five minutes. Only around code that does not use it."""
+
+    def __init__(self, conn, every=60):
+        self.conn, self.every, self.done = conn, every, threading.Event()
+
+    def _ask(self):
+        while not self.done.wait(self.every):
+            try:
+                self.conn.execute("SELECT 1")
+            except Exception:   # the next real query says what is wrong
+                return
+
+    def __enter__(self):
+        self.thread = threading.Thread(target=self._ask, daemon=True)
+        self.thread.start()
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join()
+
+
 def run(rematch_all=False, regroup_all=False):
     t0 = dt.datetime.now()
     with connect() as conn, conn.cursor() as cur:
@@ -1044,6 +1068,8 @@ def run(rematch_all=False, regroup_all=False):
         for k, a, b in cur.fetchall():   # both ways: whichever item is matched first
             accepted.setdefault((k, a), b)
             accepted.setdefault((k, b), a)
+        keeper = awake(conn)
+        keeper.__enter__()
         pend_ids = {it.id for it in pending}
         members = defaultdict(set)      # product id -> item ids
         for it in items:
@@ -1129,6 +1155,7 @@ def run(rematch_all=False, regroup_all=False):
         # Products emptied in step 2 (their only item joined another product) are deleted below.
 
         # ---- write
+        keeper.__exit__()
         real = {}
         if new_products:
             cur.execute("SELECT nextval('products_id_seq') FROM generate_series(1, %s)",
@@ -1186,12 +1213,11 @@ def group_label(it, feat):
 WORD_MIN = 5   # a word in fewer chain items than this is as likely a typing error itself
 
 
-def store_catalog(conn, cur, items_of, reps, pieces, cats):
+def store_catalog(conn, cur, items_of, reps, pieces, cats, fam):
     """What all the names together say about each product: its name, brand, size, pieces in the
     pack, category, number of chains, and family (the same thing in other pack sizes; the
     family's number is its lowest product id). Only products that changed are written, and many
     changes go in portions with a VACUUM between, so that the table does not double in size."""
-    fam = catalog.families(reps, items_of, cats=cats)
     cur.execute("""CREATE TEMP TABLE cat_tmp (id int PRIMARY KEY, name text, brand text, size_amount numeric(12,3),
                    size_unit text, sold_by_weight boolean, cat smallint, family_id int, pack_count smallint, chains_n smallint)""")
     with cur.copy("COPY cat_tmp FROM STDIN") as cp:
@@ -1240,10 +1266,12 @@ def regroup(conn, cur, items, by_id):
     """Rebuild the similar-product groups from all products, keeping group ids stable: a new
     group takes the id of the old group most of its products were in (users' lists keep g:<id>)."""
     t0 = dt.datetime.now()
-    vocab = SimilarVocab(items)
-    items_of, reps, pieces, feats, cats = view(items, lambda it: it.product_id, vocab)
-    chains_of = {k: {it.chain for it in v} for k, v in items_of.items()}
-    store_catalog(conn, cur, items_of, reps, pieces, cats)
+    with awake(conn):
+        vocab = SimilarVocab(items)
+        items_of, reps, pieces, feats, cats = view(items, lambda it: it.product_id, vocab)
+        chains_of = {k: {it.chain for it in v} for k, v in items_of.items()}
+        fam = catalog.families(reps, items_of, cats=cats)
+    store_catalog(conn, cur, items_of, reps, pieces, cats, fam)
     cur.execute("SELECT kind, item_id, candidate_item_id, status FROM product_match_review "
                 "WHERE kind = 'similar' AND status <> 'open' ORDER BY id")
     rejected, accepted = set(), {}
@@ -1268,8 +1296,9 @@ def regroup(conn, cur, items, by_id):
         amount = 1000 if it and it.weighed else (it.size[1] if it and it.size else None)
         if pr and amount:
             unit_price[pid] = float(pr) / amount
-    group, proposals, feats = build_similar(reps, vocab, rejected, accepted, chains_of,
-                                            unit_price, feats=feats, cats=cats)
+    with awake(conn):
+        group, proposals, feats = build_similar(reps, vocab, rejected, accepted, chains_of,
+                                                unit_price, feats=feats, cats=cats)
     members = defaultdict(list)
     for k, seed in group.items():
         members[seed].append(k)

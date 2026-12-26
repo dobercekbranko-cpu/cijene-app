@@ -7,6 +7,7 @@ together are a good one. Everything here works on match_products.Item objects an
 import copy
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 from statistics import median
 
 # ---------------------------------------------------------------- categories
@@ -405,8 +406,30 @@ def _rule(p):
     return "(?:" + "|".join(parts) + ")"
 
 
+class _AnyOf:
+    """Whether any of thousands of alternatives is in a name. The ones that start with a plain
+    letter are tried only at the words that start with that letter (ten times faster)."""
+
+    def __init__(self, patterns):
+        by_letter, rest = defaultdict(list), []
+        for p in patterns:
+            for alt in _alternatives(p):
+                plain = re.match(r"[a-z0-9](?![?*{])", alt)
+                (by_letter[alt[0]] if plain else rest).append(alt)
+        self.by_letter = {ch: _regex("|".join(alts)) for ch, alts in by_letter.items()}
+        self.rest = _regex(_rule("|".join(rest))) if rest else None
+
+    def search(self, folded):
+        for m in _WORD_START.finditer(folded):
+            p = self.by_letter.get(m[0])
+            if p and p.match(folded, m.start()):
+                return True
+        return bool(self.rest and self.rest.search(folded))
+
+
+_WORD_START = re.compile(r"(?<![a-z0-9])[a-z0-9]")
 _FIRST = [(r[0], _regex(_rule(r[1])), _regex(_rule(r[2])) if len(r) > 2 and r[2] else None) for r in SEEN + ODD + FIRST]
-_FIRST_ANY = _regex("|".join(_rule(r[1]) for r in SEEN + ODD + FIRST))
+_FIRST_ANY = _AnyOf(r[1] for r in SEEN + ODD + FIRST)
 _FORMS = _regex("|".join(f"(?P<x{i}>{_rule(r[1])})" for i, r in enumerate(FORMS)))
 _PLAIN = [(r[0], _regex(_rule(r[1]))) for r in PLAIN]
 _PLAIN_ANY = _regex("|".join(_rule(r[1]) for r in PLAIN))
@@ -430,6 +453,7 @@ def fold(s):
     return f(s)
 
 
+@lru_cache(maxsize=4096)   # the chains often write one product the same way
 def name_category(folded):
     """Category code of one folded name, or None."""
     folded = _MAKER.sub(lambda m: (m[1] or m[2] or "") + " ", folded)
