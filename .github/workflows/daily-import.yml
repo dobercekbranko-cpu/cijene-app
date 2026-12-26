@@ -16,6 +16,10 @@ on:
         description: "Only the clean-up, nothing else (to make room before more is loaded)"
         type: boolean
         default: false
+      match_only:
+        description: "Only names, categories, packs and groups, no prices (after a change to those rules)"
+        type: boolean
+        default: false
       quick:
         description: "Leave the map places and photos to the next run (when chains are added one after another)"
         type: boolean
@@ -82,7 +86,7 @@ jobs:
         # prices, disappears from the recent archives, or the database passes 800 MB.
         # Chains that loaded fine stay loaded. The run's numbers go to the job summary and
         # to the import_runs / import_run_chains tables.
-        if: ${{ !inputs.archive_url && !inputs.clean_only }}
+        if: ${{ !inputs.archive_url && !inputs.clean_only && !inputs.match_only }}
         run: |
           python -u import_cijene.py catch-up --cities "$CITIES" --chains "$CHAINS" --fallback-days 3 \
             --url-template "$ARCHIVE_URL_TEMPLATE" --max-minutes 100
@@ -101,14 +105,14 @@ jobs:
         # About 3 lookups per store at 1 per second (40 minutes at most). Only stores without a
         # place are looked up, so this takes time only in the days after a chain is added.
         # Runs even when the health check above failed, so new stores still get their place.
-        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only }}
+        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only && !inputs.match_only }}
         run: python geocode_stores.py 800
 
       - name: Opening hours from OpenStreetMap (Sundays, or while there are none)
         # One request for all shops of Croatia, a few minutes at most. When the map service is
         # busy the stores keep the hours they have. Never fails the job. -I: the script reads
         # downloaded data and needs no other file of this folder.
-        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only }}
+        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only && !inputs.match_only }}
         continue-on-error: true
         timeout-minutes: 12
         run: python -I osm_shops.py --if-due
@@ -124,7 +128,7 @@ jobs:
           python -u match_products.py run --regroup
           [ "$QUICK" = true ] || python -u product_photos.py fill --limit 1000 --max-minutes 20
         env:
-          QUICK: ${{ inputs.quick }}
+          QUICK: ${{ inputs.quick || inputs.match_only }}
 
       - name: Weekly clean-up (Sundays)
         # VACUUM makes the space of rows rewritten during the week reusable; VACUUM FULL on
