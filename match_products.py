@@ -928,6 +928,7 @@ def view(items, key, vocab):
             items_of[key(it)].append(it)
     reps, pieces, feats, cats = {}, {}, {}, {}
     for k, its in items_of.items():
+        its.sort(key=lambda it: it.id)   # the same answer in whatever order the rows come
         reps[k], pieces[k] = catalog.merged(its)
         cats[k] = catalog.category(its)
         if similar_eligible(reps[k]):

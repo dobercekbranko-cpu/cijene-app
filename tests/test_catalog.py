@@ -14,6 +14,14 @@ def item(chain, name, brand="", code=None, n=0):
 
 
 class Categories(unittest.TestCase):
+    def test_same_answer_in_any_row_order(self):
+        """Two chains disagree about the pack: the size must not depend on how the rows come."""
+        a, b = item("spar", "Rezanci Fini 375 g", n=1), item("konzum", "Rezanci Fini 380 g", n=2)
+        a.product_id = b.product_id = 7
+        vocab = m.SimilarVocab([a, b])
+        one, two = (m.view(rows, lambda it: it.product_id, vocab)[1][7].size for rows in ([a, b], [b, a]))
+        self.assertEqual(one, two)
+
     def test_names(self):
         for name, want in (
                 ("Fini-Mini Noodles kokošji okus 5x75g", "juhe"), ("MLIJEKO TRAJNO 2,8% 1L", "mlijeko"), ("Mlijeko za tijelo 400 ml", "tijelo"),
@@ -27,7 +35,7 @@ class Categories(unittest.TestCase):
     def test_eggs_and_what_only_looks_like_them(self):
         for name in ("Jaja", "JAJA S BUDGET L 10/1", "Gala Jaja iz podnog uzgoja", "Jaja 30 kom"):
             self.assertEqual(c.category([item("spar", name)]), "jaja", name)
-        for name in ("Jaja za oslikavanje 10/1", "Jaje za čaj s posudom", "Jaja u tubi zlatna 10/1", "Desert quark maxi jaje s igračkom 160 g", "Dekoracija za jaja 12/1", "Vafel s 32% svj. jaja"):
+        for name in ("Jaja za oslikavanje 10/1", "Jaje za čaj s posudom", "Jaja u tubi zlatna 10/1", "Desert quark maxi jaje s igračkom 160 g", "Dekoracija za jaja 12/1", "Vafel s 32% svj. jaja", "OBUCI JAJE-TERMOSKUPLJAJUĆA FOLIJA 6/1"):
             self.assertNotEqual(c.category([item("spar", name)]), "jaja", name)
 
 
