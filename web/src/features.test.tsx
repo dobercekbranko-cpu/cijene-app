@@ -86,7 +86,7 @@ describe('own things', () => {
     const user = open('/proizvod/p:101')
     const b = await screen.findByRole('button', { name: 'Prati cijenu' }, slow)
     await user.click(b)
-    expect(screen.getByRole('button', { name: 'Pratite cijenu' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Cijena se prati' }).getAttribute('aria-pressed')).toBe('true')
     window.location.hash = '#/pracenje'
     expect(await screen.findByRole('link', { name: /Dukat trajno mlijeko/ }, slow)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /Prestani pratiti/ }))

@@ -3,17 +3,19 @@ import { useApp } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 
 /** Every department of the shop, each opening to its kinds of products. */
-export function Categories() {
+export function Categories({ tries = 0 }: { tries?: number }) {
   const { api } = useApp()
-  const state = useAsync((s) => api.categories(s), [])
-  if (state.status !== 'done' || !state.value.departments.length) return null
+  const state = useAsync((s) => api.categories(s), [tries])
+  if (state.status === 'error' || (state.status === 'done' && !state.value.departments.length)) return null
   return (
     <section aria-labelledby="cat-h">
       <h2 id="cat-h" className="h-part mb-2">
         Odjeli
       </h2>
       <div className="band-list divide-y divide-line">
-        {state.value.departments.map((d) => (
+        {/* Empty rows of the same height, so nothing below jumps when the names arrive. */}
+        {state.status !== 'done' && Array.from({ length: 10 }, (_, i) => <div key={i} aria-hidden="true" className="min-h-13" />)}
+        {state.status === 'done' && state.value.departments.map((d) => (
           <details key={d.name} className="group">
             <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-3 px-4 text-lg font-semibold hover:bg-sea-wash [&::-webkit-details-marker]:hidden">
               {d.name}

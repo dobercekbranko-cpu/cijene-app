@@ -1,9 +1,14 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useApp } from '../state/AppState'
 import { useInstall } from '../lib/install'
 import { isNative } from '../lib/native'
 import { formatDateLong } from '../lib/format'
+import { canShareFile, copyText, downloadFile, shareFile } from '../lib/giveOut'
+import { deleteCopies } from '../lib/offline'
+import { todayIso } from '../lib/spending'
+import { reloadPage } from '../lib/update'
+import { BACKUP_MAX_CHARS, makeBackup, ProfileStore, readBackup, type Backup } from '../storage/profileStore'
 import { LocalDataNotice } from '../components/LocalDataNotice'
 import { PageTitle, SampleDataNote } from '../components/bits'
 
@@ -21,6 +26,7 @@ export default function Me() {
       <ThemeChoice />
 
       <LocalDataNotice variant="full" />
+      <BackupSection />
 
       <section aria-labelledby="acc-h" className="band">
         <h2 id="acc-h" className="h-part">
@@ -120,6 +126,7 @@ export default function Me() {
               type="button"
               onClick={async () => {
                 await deleteDeviceData()
+                await deleteCopies()
                 setConfirm(false)
                 setDeleted(true)
               }}
@@ -138,6 +145,173 @@ export default function Me() {
   )
 }
 
+const RESTORED = 'cijene-vraceno'
+
+/** Everything the person keeps here, into a file (or a text) of their own, and back. */
+function BackupSection() {
+  const { data, storageError } = useApp()
+  const [said, setSaid] = useState('')
+  const [problem, setProblem] = useState('')
+  const [text, setText] = useState('')
+  const [asText, setAsText] = useState<string | null>(null)
+  const [found, setFound] = useState<Backup | null>(null)
+  const file = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // Back on this page after a copy was loaded.
+    try {
+      if (sessionStorage.getItem(RESTORED)) setSaid('Podaci iz kopije su učitani.')
+      sessionStorage.removeItem(RESTORED)
+    } catch {
+      /* no storage for the page: the data itself is there */
+    }
+  }, [])
+  if (!data) return null
+
+  const name = `cijene-kopija-${todayIso()}.txt`
+  const tell = (ok: string, bad = '') => (setSaid(ok), setProblem(bad))
+
+  async function share() {
+    const ok = await shareFile(name, makeBackup(data!), 'Kopija podataka iz aplikacije Cijene')
+    if (ok) tell('')
+    else await copy()
+  }
+  async function copy() {
+    const t = makeBackup(data!)
+    if (await copyText(t)) tell('Kopija je u međuspremniku. Zalijepite je u bilješke ili poruku sebi i spremite.')
+    else {
+      setAsText(t) // the last way out: the person marks and copies it
+      tell('')
+    }
+  }
+  function read(t: string) {
+    tell('')
+    setFound(null)
+    try {
+      setFound(readBackup(t))
+    } catch (e) {
+      tell('', (e as Error).message)
+    }
+  }
+  async function pick(f: File | undefined) {
+    if (!f) return
+    if (f.size > BACKUP_MAX_CHARS * 2) return tell('', 'Ova je datoteka prevelika da bi bila kopija podataka iz aplikacije Cijene.')
+    try {
+      read(await f.text())
+    } catch {
+      tell('', 'Datoteku nije moguće pročitati. Pokušajte je odabrati ponovno.')
+    }
+  }
+  async function restore() {
+    const store = new ProfileStore()
+    try {
+      await store.restore(data!.profile.id, found!)
+    } catch {
+      return tell('', 'Učitavanje nije uspjelo. Dosadašnji podaci su ostali kakvi jesu.')
+    } finally {
+      void store.close().catch(() => {})
+    }
+    try {
+      sessionStorage.setItem(RESTORED, '1')
+    } catch {
+      /* only the message is lost */
+    }
+    reloadPage()
+  }
+
+  const quiet = 'min-h-12 rounded-lg border-2 border-sea px-5 font-semibold text-sea hover:bg-sea-wash'
+  return (
+    <section aria-labelledby="copy-h" className="band">
+      <h2 id="copy-h" className="h-part">
+        Sigurnosna kopija
+      </h2>
+      <p className="mt-1">Spremite popise, praćene proizvode, trgovine, kartice, potrošnju i postavke, pa ih učitajte na novom uređaju.</p>
+      <p className="mt-1 text-sm text-ink-soft">U kopiji su i brojevi vaših kartica, zato je čuvajte kod sebe.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {!isNative && (
+          <button type="button" onClick={() => (downloadFile(name, makeBackup(data)), tell(`Datoteka ${name} je među preuzimanjima.`))} className={quiet}>
+            Spremi u datoteku
+          </button>
+        )}
+        {canShareFile(name) && (
+          <button type="button" onClick={share} className={quiet}>
+            Pošalji kopiju
+          </button>
+        )}
+        <button type="button" onClick={copy} className={quiet}>
+          Kopiraj kao tekst
+        </button>
+      </div>
+      {asText != null && (
+        <label className="mt-3 block font-semibold">
+          Označite cijeli tekst i kopirajte ga
+          <textarea readOnly value={asText} onFocus={(e) => e.target.select()} rows={4} className="mt-1 block w-full rounded-lg border-2 border-line bg-card p-2 font-mono text-base font-normal" />
+        </label>
+      )}
+
+      <h3 className="mt-5 text-lg font-semibold">Učitaj kopiju</h3>
+      {storageError ? (
+        <p className="mt-1">Ovaj preglednik ne dopušta spremanje podataka, pa kopiju ovdje nije moguće učitati.</p>
+      ) : (
+        <>
+          <input ref={file} type="file" accept="text/plain,application/json,.txt,.json" aria-label="Datoteka s kopijom" className="sr-only" tabIndex={-1} onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ''))} />
+          <button type="button" onClick={() => file.current?.click()} className={`mt-2 ${quiet}`}>
+            Odaberi datoteku
+          </button>
+          <details className="mt-2">
+            <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-sea underline underline-offset-4">Imam kopiju kao tekst</summary>
+            <label className="block font-semibold">
+              Zalijepite tekst kopije
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} autoCapitalize="off" autoCorrect="off" spellCheck={false} className="mt-1 block w-full rounded-lg border-2 border-line bg-card p-2 font-mono text-base font-normal" />
+            </label>
+            <button type="button" onClick={() => read(text)} disabled={!text.trim()} className={`mt-2 ${quiet} disabled:border-line disabled:text-ink-soft`}>
+              Pregledaj kopiju
+            </button>
+          </details>
+        </>
+      )}
+      {found && (
+        <div role="group" aria-labelledby="swap-h" className="mt-4 rounded-lg border-2 border-miss p-4">
+          <h4 id="swap-h" className="font-bold">
+            Zamijeniti sadašnje podatke kopijom od {formatDateLong(found.savedAt.slice(0, 10))}?
+          </h4>
+          <p className="mt-2">
+            <strong className="font-semibold">U kopiji:</strong> {contents(found.lists, found.settings)}.
+          </p>
+          <p className="mt-1">
+            <strong className="font-semibold">Sada na uređaju:</strong> {contents(data.lists, data.settings)}.
+          </p>
+          <p className="mt-2">Sadašnji podaci nestaju i ne mogu se vratiti, osim ako ste i njih spremili.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={restore} className="min-h-12 rounded-lg bg-miss px-5 font-semibold text-white">
+              Da, zamijeni podatke
+            </button>
+            <button type="button" onClick={() => setFound(null)} className="min-h-12 px-3 font-semibold text-sea" autoFocus>
+              Odustani
+            </button>
+          </div>
+        </div>
+      )}
+      <p role="status" className={said ? 'mt-3 font-semibold text-ok' : ''}>
+        {said}
+      </p>
+      {problem && (
+        <p role="alert" className="mt-3 font-semibold text-miss">
+          {problem}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function contents(lists: { items: unknown[] }[], s: Backup['settings']): string {
+  return [
+    `popisi ${lists.length} (artikli ${lists.reduce((n, l) => n + l.items.length, 0)})`,
+    `praćeni proizvodi ${s.followed?.length ?? 0}`,
+    `kartice ${s.cards?.length ?? 0}`,
+    `kupnje ${s.spending?.length ?? 0}`,
+  ].join(', ')
+}
+
 function Menu() {
   const { data } = useApp()
   const s = data?.settings
@@ -149,6 +323,8 @@ function Menu() {
       <ul className="band-list divide-y divide-line">
         <Item to="/pracenje" title="Praćeni proizvodi" about={n(s.followed) ? `${n(s.followed)} na popisu` : 'Vidite kad pojeftine ili dođu na akciju'} />
         <Item to="/moje-trgovine" title="Moje trgovine i lanci" about={compare} />
+        <Item to="/recepti" title="Recepti" about="Jela čiji sastojci idu u košaricu" />
+        <Item to="/tjedni-plan" title="Tjedni plan" about="Jelo za svaki dan, jedan popis" />
         <Item to="/kartice" title="Kartice vjernosti" about={n(s.cards) ? `${n(s.cards)} spremljeno` : 'Barkod za blagajnu na mobitelu'} />
         <Item to="/potrosnja" title="Potrošnja" about="Kupnje i mjesečni plan" />
       </ul>
@@ -180,7 +356,8 @@ const THEMES = [
 
 function ThemeChoice() {
   const { data, setSettings } = useApp()
-  const now = data?.settings.theme ?? 'auto'
+  if (!data) return null // a choice made before the saved data is read would be lost
+  const now = data.settings.theme ?? 'auto'
   return (
     <fieldset className="band">
       <legend className="h-part float-left mb-3 w-full">Izgled</legend>

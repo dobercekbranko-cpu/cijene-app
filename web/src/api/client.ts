@@ -17,6 +17,7 @@ import type {
   SearchResponse,
   StoresNearResponse,
 } from './types'
+import { orCopy, questionKey } from '../lib/offline'
 
 /** An error from the API, with the Croatian message the API sent (or our own). */
 export class ApiError extends Error {
@@ -55,6 +56,10 @@ function trimSlash(s: string): string {
   return s.replace(/\/+$/, '')
 }
 
+function queryOf(query?: Record<string, string>): string {
+  return query && Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : ''
+}
+
 function near(q: NearQuery): Record<string, string> {
   return {
     lat: String(q.lat),
@@ -89,12 +94,21 @@ export function normalizeBasket(res: BasketResponse, names: Map<string, string> 
 export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetch(...a), retryMs = RETRY_MS): CijeneApi {
   const base = trimSlash(baseUrl)
 
+  const passing = (e: unknown) => e instanceof ApiError && (e.status === 0 || PASSING.includes(e.status))
+
+  /** The server's answer; without a connection, the last answer to the same question kept on the device. */
+  function request<T>(path: string, init: RequestInit & { query?: Record<string, string> } = {}): Promise<T> {
+    const key = questionKey(base + path + queryOf(init.query), init.body)
+    const live = twice<T>(path, init)
+    return key ? orCopy(key, live, passing, init.signal) : live
+  }
+
   /** Every call only reads, so one that fails in passing is quietly tried once more. */
-  async function request<T>(path: string, init: RequestInit & { query?: Record<string, string> } = {}): Promise<T> {
+  async function twice<T>(path: string, init: RequestInit & { query?: Record<string, string> }): Promise<T> {
     try {
       return await once<T>(path, init)
     } catch (e) {
-      if (!(e instanceof ApiError) || !(e.status === 0 || PASSING.includes(e.status))) throw e
+      if (!passing(e)) throw e
       await pause(retryMs, init.signal)
       return once<T>(path, init)
     }
@@ -102,10 +116,9 @@ export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetc
 
   async function once<T>(path: string, init: RequestInit & { query?: Record<string, string> }): Promise<T> {
     const { query, ...rest } = init
-    const qs = query && Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : ''
     let res: Response
     try {
-      res = await fetchFn(base + path + qs, {
+      res = await fetchFn(base + path + queryOf(query), {
         ...rest,
         headers: { Accept: 'application/json', ...(rest.body ? { 'Content-Type': 'application/json' } : {}) },
       })

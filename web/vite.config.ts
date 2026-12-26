@@ -35,22 +35,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Offline shell: the app's own files. API answers are cached
-        // network-first so the last prices stay readable without signal.
+        // Offline shell: the app's own files. Answers with prices are kept by src/lib/offline.ts,
+        // so that the app always knows, and says, when it shows saved prices.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/'),
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api',
-              networkTimeoutSeconds: 6,
-              expiration: { maxEntries: 200, maxAgeSeconds: 7 * 24 * 3600 },
-            },
-          },
-        ],
       },
     }),
   ],

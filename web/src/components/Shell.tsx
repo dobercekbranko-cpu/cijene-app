@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { itemCount } from '../lib/basket'
 import { formatDateLong } from '../lib/format'
+import { useOffline } from '../lib/offline'
+import { reloadPage, useUpdateReady } from '../lib/update'
 import { LocationDialog } from './LocationDialog'
 import { PinIcon } from './bits'
 
@@ -12,6 +14,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const count = data ? itemCount(data.list.items) : 0
   const place = data?.settings.place
   const near = useNear()
+  // Trying again asks every question of the open screen once more; nothing kept on the device is touched.
+  const [tries, setTries] = useState(0)
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col bg-paper sm:border-x sm:border-line">
@@ -39,10 +43,11 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="sr-only">. Promijeni</span>
           </button>
         </div>
+        <Notices onRetry={() => setTries((n) => n + 1)} />
       </header>
 
       <main id="sadrzaj" className="flex-1 px-4 pb-6 pt-5">
-        {children}
+        <Fragment key={tries}>{children}</Fragment>
       </main>
 
       <footer className="px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-2 text-sm text-ink-soft">
@@ -67,6 +72,35 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <LocationDialog open={locOpen} onClose={() => setLocOpen(false)} />
     </div>
+  )
+}
+
+/** Quiet lines under the header: saved prices instead of today's, and a new version of the app. */
+function Notices({ onRetry }: { onRetry: () => void }) {
+  const { online, copies } = useOffline()
+  const update = useUpdateReady()
+  const from = copies && `prikazane su cijene od ${formatDateLong(copies)}`
+  const link = !online
+    ? from
+      ? `Bez veze: ${from}`
+      : 'Bez veze s internetom. Vidjet ćete samo ono što ste već otvorili.'
+    : from && `Poslužitelj se nije javio na vrijeme: ${from}`
+  return (
+    <div role="status">
+      {link && <Notice text={link} button="Pokušaj ponovno" onClick={onRetry} />}
+      {update && <Notice text="Nova verzija aplikacije je spremna." button="Osvježi" onClick={() => reloadPage()} />}
+    </div>
+  )
+}
+
+function Notice({ text, button, onClick }: { text: string; button: string; onClick: () => void }) {
+  return (
+    <p className="flex items-center justify-between gap-3 border-t border-line bg-sea-wash pl-4 text-sm font-semibold leading-snug">
+      <span className="py-1.5">{text}</span>
+      <button type="button" onClick={onClick} className="min-h-11 shrink-0 px-4 text-sea underline underline-offset-4">
+        {button}
+      </button>
+    </p>
   )
 }
 

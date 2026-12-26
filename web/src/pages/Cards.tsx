@@ -3,6 +3,7 @@ import { useApp } from '../state/AppState'
 import { barcode } from '../lib/barcode'
 import { PageTitle } from '../components/bits'
 import { ScanDialog, canScan } from '../components/ScanDialog'
+import { DeleteButton } from '../components/DeleteButton'
 import { newId, type LoyaltyCard } from '../storage/profileStore'
 
 /** Shop loyalty cards, kept only on this device, ready to be scanned at the till. */
@@ -45,19 +46,19 @@ export default function CardsPage() {
                 onClick={() => setOpen(open === c.id ? null : c.id)}
                 className="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left text-lg font-semibold hover:bg-sea-wash"
               >
-                {c.name}
-                <span className="text-base text-sea">{open === c.id ? 'Sakrij' : 'Pokaži'}</span>
+                <span className="min-w-0 break-words">{c.name}</span>
+                <span className="shrink-0 text-base text-sea">{open === c.id ? 'Sakrij' : 'Pokaži'}</span>
               </button>
               {open === c.id && (
                 <div className="px-4 pb-4">
                   <Barcode code={c.code} name={c.name} />
-                  <button
-                    type="button"
-                    onClick={() => setSettings((s) => ({ cards: (s.cards ?? []).filter((x) => x.id !== c.id) }))}
-                    className="mt-2 min-h-11 font-semibold text-miss underline underline-offset-4"
-                  >
-                    Obriši karticu<span className="sr-only"> {c.name}</span>
-                  </button>
+                  <p className="mt-2 text-sm text-ink-soft">Ako je čitač ne prepozna, pojačajte svjetlinu zaslona.</p>
+                  <DeleteButton
+                    className="mt-1"
+                    label="Obriši karticu"
+                    what={c.name}
+                    onDelete={() => setSettings((s) => ({ cards: (s.cards ?? []).filter((x) => x.id !== c.id) }))}
+                  />
                 </div>
               )}
             </li>

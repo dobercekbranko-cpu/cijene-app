@@ -34,6 +34,7 @@ export interface StoreOut {
   distance_km: number;
   location_precision: string;
   price_date: string | null;
+  hours: string | null;
 }
 
 /** CTE "near": stores with a known location within the radius (optionally some chains only), or
@@ -46,7 +47,8 @@ function nearCte(sql: Sql, p: Place, chains: string[] | null = p.chains) {
            ST_X(s.location::geometry)::float8 AS lon,
            (ST_Distance(s.location, pt.g) / 1000.0)::float8 AS distance_km,
            coalesce(s.geocode_level, 'address') AS location_precision,
-           s.last_seen::text AS price_date
+           s.last_seen::text AS price_date,
+           CASE WHEN s.hours_seen > current_date - 60 THEN s.hours END AS hours
     FROM stores s,
          (SELECT ST_SetSRID(ST_MakePoint(${p.lon}::float8, ${p.lat}::float8), 4326)::geography AS g) pt
     WHERE s.location IS NOT NULL
@@ -73,7 +75,8 @@ function pricedCtes(sql: Sql) {
   ${nearLists(sql, sql`n.chain_code IN (SELECT chain_code FROM cand)`)},
   -- MATERIALIZED: worked out once. Otherwise PostgreSQL can repeat it for every store it joins to.
   found AS MATERIALIZED (
-    SELECT l.id AS store_id, l.price_group_id, p.item_id, coalesce(on_list(l.sold_out, p.pos), false) AS out_of_stock
+    SELECT l.id AS store_id, l.price_group_id, l.distance_km, l.location_precision, p.item_id,
+           coalesce(on_list(l.sold_out, p.pos), false) AS out_of_stock
     FROM near_lists l
     JOIN places p ON p.chain_code = l.chain_code
     WHERE on_list(l.listed, p.pos)
@@ -92,7 +95,7 @@ function pricedCtes(sql: Sql) {
     CROSS JOIN LATERAL unnest(v.store_ids & cn.ids) AS u(store_id)
   ),
   priced AS (
-    SELECT f.store_id, f.item_id,
+    SELECT f.store_id, f.distance_km, f.location_precision, f.item_id,
            CASE WHEN e.store_id IS NULL THEN g.price         ELSE e.price         END::float8 AS price,
            CASE WHEN e.store_id IS NULL THEN g.special_price ELSE e.special_price END::float8 AS special_price,
            CASE WHEN e.store_id IS NULL THEN g.unit_price    ELSE e.unit_price    END::float8 AS unit_price,
@@ -109,7 +112,7 @@ function pricedCtes(sql: Sql) {
 /** CTE near_lists: the product lists of nearby stores, unpacked (|| makes a plain copy). */
 function nearLists(sql: Sql, only: any) {
   return sql`near_lists AS MATERIALIZED (
-    SELECT n.id, n.chain_code, n.price_group_id, s.listed || ''::bytea AS listed, s.sold_out || ''::bytea AS sold_out
+    SELECT n.id, n.chain_code, n.price_group_id, n.distance_km, n.location_precision, s.listed || ''::bytea AS listed, s.sold_out || ''::bytea AS sold_out
     FROM near n JOIN stores s ON s.id = n.id WHERE ${only}
   )`;
 }
@@ -136,6 +139,7 @@ function storeOut(r: any): StoreOut {
     distance_km: round2(r.distance_km),
     location_precision: r.location_precision,
     price_date: r.price_date,
+    hours: r.hours ?? null,
   };
 }
 
@@ -601,7 +605,8 @@ function productCand(sql: Sql, pid: number) {
 export async function productPrices(sql: Sql, pid: number, p: Place) {
   const rows = await sql`
     WITH ${productCand(sql, pid)}, ${nearCte(sql, p)}, ${pricedCtes(sql)}
-    SELECT n.*, ch.name AS chain_name, pr.*, c.sold_by_weight, c.size_unit
+    SELECT n.*, ch.name AS chain_name, pr.price, pr.special_price, pr.unit_price, pr.anchor_price, pr.best_price_30,
+           pr.sale_type, pr.available, c.sold_by_weight, c.size_unit
     FROM priced pr
     JOIN cand c ON c.item_id = pr.item_id
     JOIN near n ON n.id = pr.store_id
@@ -663,7 +668,8 @@ export async function nearest(sql: Sql, pid: number, chain: string, p: Place, li
       SELECT s.id, s.chain_code, s.price_group_id, s.type, s.address, s.city,
              ST_Y(s.location::geometry)::float8 AS lat, ST_X(s.location::geometry)::float8 AS lon,
              (ST_Distance(s.location, pt.g) / 1000.0)::float8 AS distance_km,
-             coalesce(s.geocode_level, 'address') AS location_precision, s.last_seen::text AS price_date
+             coalesce(s.geocode_level, 'address') AS location_precision, s.last_seen::text AS price_date,
+             CASE WHEN s.hours_seen > current_date - 60 THEN s.hours END AS hours
       FROM stores s, pt
       WHERE s.chain_code = ${chain} AND s.location IS NOT NULL
         AND coalesce(s.geocode_level, 'address') IN ('address', 'street', 'town')
@@ -702,14 +708,14 @@ export async function atBest(sql: Sql, pids: number[], p: Place) {
     ),
     ${nearCte(sql, p)}, ${pricedCtes(sql)},
     per_store AS (
-      SELECT c.product_id, c.chain_code, pr.store_id, pr.price, pr.special_price, pr.best_price_30,
+      SELECT c.product_id, c.chain_code, pr.store_id, pr.distance_km, pr.location_precision, pr.price, pr.special_price, pr.best_price_30,
              coalesce(pr.special_price, pr.price)::float8 AS eff, ${perUnit(sql)} AS per_unit
       FROM cand c JOIN priced pr ON pr.item_id = c.item_id WHERE pr.available
     ),
     best AS (
       SELECT DISTINCT ON (x.product_id) x.*
-      FROM per_store x JOIN near n ON n.id = x.store_id
-      ORDER BY x.product_id, x.eff, (n.location_precision = 'town'), n.distance_km, n.id
+      FROM per_store x
+      ORDER BY x.product_id, x.eff, (x.location_precision = 'town'), x.distance_km, x.store_id
     ),
     spread AS (
       SELECT product_id, max(eff)::float8 AS max_price, count(DISTINCT store_id)::int AS stores,
@@ -791,28 +797,38 @@ export async function browse(sql: Sql, code: string, p: Place, sort: BrowseSort,
     : sql`chains_n DESC`;
   const rows = await sql`
     WITH ${nearCte(sql, p)},
-    grp AS MATERIALIZED (SELECT DISTINCT price_group_id AS group_id, chain_code FROM near WHERE price_group_id IS NOT NULL),
     pool AS MATERIALIZED (
       SELECT p.id, p.chains_n, p.sold_by_weight, p.size_amount, p.size_unit
       FROM products p WHERE p.cat = (SELECT id FROM categories WHERE code = ${code})
       ORDER BY p.chains_n DESC, p.id LIMIT ${BROWSE_POOL}
     ),
-    offer AS (
+    ${nearLists(sql, sql`true`)},
+    -- What some nearby shop has on its shelf. The LATERAL ... OFFSET 0 parts keep PostgreSQL to these
+    -- products: it expects one shop nearby whatever the radius, and would read whole price lists.
+    things AS MATERIALIZED (
+      SELECT c.*, ci.id AS item_id, ci.chain_code
+      FROM pool c CROSS JOIN LATERAL (SELECT i.id, i.chain_code, i.pos FROM chain_items i WHERE i.product_id = c.id OFFSET 0) ci
+      WHERE EXISTS (SELECT 1 FROM near_lists l WHERE l.chain_code = ci.chain_code AND on_list(l.listed, ci.pos)
+                      AND NOT coalesce(on_list(l.sold_out, ci.pos), false))
+    ),
+    lists AS MATERIALIZED (SELECT chain_code, array_agg(DISTINCT price_group_id) AS ids FROM near GROUP BY 1),
+    ${sort === "popular" ? sql`offer AS (SELECT DISTINCT id, chains_n FROM things)` : sql`offer AS (
       SELECT c.id, c.chains_n, min(coalesce(g.special_price, g.price)) AS eff,
              min(CASE WHEN c.sold_by_weight THEN coalesce(g.special_price, g.price)
                       WHEN c.size_amount > 0 THEN coalesce(g.special_price, g.price)
                            * CASE WHEN c.size_unit IN ('g', 'ml') THEN 1000 ELSE 1 END / c.size_amount END) AS per_unit,
              max(CASE WHEN g.special_price < g.price AND g.special_price > 0.2 * g.price THEN 1 - g.special_price / g.price ELSE 0 END) AS off
-      FROM pool c
-      JOIN chain_items ci ON ci.product_id = c.id
-      JOIN grp ON grp.chain_code = ci.chain_code
-      JOIN group_prices g ON g.group_id = grp.group_id AND g.item_id = ci.id
+      FROM things c
+      JOIN lists l ON l.chain_code = c.chain_code
+      CROSS JOIN LATERAL (
+        SELECT gp.price, gp.special_price FROM group_prices gp
+        WHERE gp.item_id = c.item_id AND gp.group_id = ANY(l.ids) OFFSET 0
+      ) g
       GROUP BY 1, 2
       ${sort === "discount" ? sql`HAVING max(CASE WHEN g.special_price < g.price AND g.special_price > 0.2 * g.price THEN 1 ELSE 0 END) = 1` : sql``}
-    )
+    )`}
     SELECT id, count(*) OVER ()::int AS total FROM offer ORDER BY ${order}, id OFFSET ${offset} LIMIT ${limit}`;
   const products = await atBest(sql, rows.map((r: any) => r.id), p);
-  // A shared price list can hold a product that the shops nearby do not have.
   return { total: rows[0]?.total ?? 0, next: rows.length === limit ? offset + limit : null, products: products.filter((x) => x.store) };
 }
 
@@ -987,6 +1003,9 @@ export function keepEveryChain<T extends { store: { chain: string } }>(ranked: T
 
 // ---------------------------------------------------------------- special offers nearby
 
+/** Special prices looked at: the biggest discounts (one product can be on many price lists). */
+const OFFER_ROWS = 20000;
+
 /**
  * Products on special offer in nearby stores, biggest discount first, food before the rest:
  * first what is sold by weight or has a weight or volume (nonfood 0), then products without one
@@ -1002,7 +1021,9 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
   const rows = await sql`
     WITH ${nearCte(sql, place, chains)},
     grp AS (SELECT DISTINCT price_group_id AS group_id FROM near WHERE price_group_id IS NOT NULL),
-    listed AS (
+    -- The biggest discounts of all price lists nearby first; the joins and the slow name test only
+    -- for those.
+    special AS MATERIALIZED (
       SELECT g.group_id, g.item_id, g.special_price, g.best_price_30,
              CASE WHEN g.special_price < g.price THEN g.price ELSE h.price END AS regular
       FROM grp JOIN group_prices g ON g.group_id = grp.group_id
@@ -1014,23 +1035,30 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
       ) h ON true
       WHERE g.special_price > 0
     ),
+    listed AS MATERIALIZED (
+      SELECT x.*, 1 - x.special_price / x.regular AS off FROM special x
+      WHERE x.regular > 0 AND x.special_price / x.regular BETWEEN 0.2 AND 0.95
+        ${category ? sql`AND x.item_id IN (SELECT i.id FROM products o JOIN chain_items i ON i.product_id = o.id
+                                       WHERE o.cat = (SELECT id FROM categories WHERE code = ${category}))` : sql``}
+      ORDER BY off DESC, x.item_id, x.group_id LIMIT ${OFFER_ROWS}
+    ),
     best AS (
       SELECT DISTINCT ON (ci.product_id) ci.product_id, l.group_id, l.item_id, ci.pos, l.special_price, l.regular,
-             l.best_price_30, 1 - l.special_price / l.regular AS off,
-             CASE WHEN op.cat >= ${FIRST_NON_FOOD} THEN 2
-                  WHEN op.cat IS NOT NULL THEN 0
-                  WHEN coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
-                    OR ci.search_name ~ ${NON_FOOD_WORDS} THEN 2
-                  WHEN ci.category <> '' OR op.sold_by_weight OR op.size_unit IN ('g', 'ml') THEN 0
-                  ELSE 1 END AS nonfood
+             l.best_price_30, l.off, op.cat, op.sold_by_weight, op.size_unit, ci.category, ci.search_name
       FROM listed l JOIN chain_items ci ON ci.id = l.item_id JOIN products op ON op.id = ci.product_id
-      WHERE ci.product_id IS NOT NULL AND l.regular > 0
-        AND l.special_price / l.regular BETWEEN 0.2 AND 0.95
-        ${category ? sql`AND op.cat = (SELECT id FROM categories WHERE code = ${category})` : sql``}
-      ORDER BY ci.product_id, off DESC, l.group_id
+      ORDER BY ci.product_id, l.off DESC, l.group_id
+    ),
+    biggest AS MATERIALIZED (
+      SELECT * FROM best ORDER BY coalesce(cat >= ${FIRST_NON_FOOD}, false), off DESC, product_id LIMIT ${limit * 2 + 600}
     ),
     top AS (
-      SELECT * FROM best ORDER BY nonfood, off DESC, product_id LIMIT ${limit * 2}
+      SELECT x.*, CASE WHEN cat >= ${FIRST_NON_FOOD} THEN 2
+                       WHEN cat IS NOT NULL THEN 0
+                       WHEN coalesce(category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
+                         OR search_name ~ ${NON_FOOD_WORDS} THEN 2
+                       WHEN category <> '' OR sold_by_weight OR size_unit IN ('g', 'ml') THEN 0
+                       ELSE 1 END AS nonfood
+      FROM biggest x ORDER BY nonfood, off DESC, product_id LIMIT ${limit * 2}
     ),
     ${nearLists(sql, sql`n.price_group_id IN (SELECT group_id FROM top)`)}
     SELECT n.*, c.name AS chain_name, t.special_price::float8 AS special_price, t.regular::float8 AS regular,

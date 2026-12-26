@@ -17,14 +17,17 @@ const MyShopsPage = lazy(() => import('./pages/MyShops'))
 const InShopPage = lazy(() => import('./pages/InShop'))
 const CardsPage = lazy(() => import('./pages/Cards'))
 const SpendingPage = lazy(() => import('./pages/Spending'))
+const RecipesPage = lazy(() => import('./pages/Recipes'))
+const RecipePage = lazy(() => import('./pages/Recipe'))
+const WeekPlanPage = lazy(() => import('./pages/WeekPlan'))
 const MapPage = lazy(() => import('./pages/MapPage'))
 
-const TITLES: Record<string, string> = { '/': 'Traži', '/kosarica': 'Košarica', '/karta': 'Karta', '/akcije': 'Akcije', '/ja': 'Moje', '/pracenje': 'Praćeni proizvodi', '/moje-trgovine': 'Moje trgovine', '/kartice': 'Kartice vjernosti', '/potrosnja': 'Potrošnja', '/u-trgovini': 'U trgovini' }
+const TITLES: Record<string, string> = { '/': 'Traži', '/kosarica': 'Košarica', '/karta': 'Karta', '/akcije': 'Akcije', '/ja': 'Moje', '/pracenje': 'Praćeni proizvodi', '/moje-trgovine': 'Moje trgovine', '/kartice': 'Kartice vjernosti', '/potrosnja': 'Potrošnja', '/u-trgovini': 'U trgovini', '/recepti': 'Recepti', '/tjedni-plan': 'Tjedni plan' }
 
 function DocumentTitle() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const t = TITLES[pathname] ?? (pathname.startsWith('/proizvod/') ? 'Proizvod' : pathname.startsWith('/popis/') ? 'Podijeljeni popis' : pathname.startsWith('/odjel/') ? 'Odjel' : null)
+    const t = TITLES[pathname] ?? (pathname.startsWith('/proizvod/') ? 'Proizvod' : pathname.startsWith('/popis/') ? 'Podijeljeni popis' : pathname.startsWith('/odjel/') ? 'Odjel' : pathname.startsWith('/recepti/') ? 'Recept' : null)
     document.title = t ? `${t} – Cijene` : 'Cijene'
     window.scrollTo(0, 0)
   }, [pathname])
@@ -64,6 +67,9 @@ export default function App() {
               <Route path="/u-trgovini" element={<InShopPage />} />
               <Route path="/kartice" element={<CardsPage />} />
               <Route path="/potrosnja" element={<SpendingPage />} />
+              <Route path="/recepti" element={<RecipesPage />} />
+              <Route path="/recepti/:id" element={<RecipePage />} />
+              <Route path="/tjedni-plan" element={<WeekPlanPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

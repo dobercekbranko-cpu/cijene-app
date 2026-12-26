@@ -40,7 +40,7 @@ export function ProductRow({ p, onAdd, note }: { p: ProductAtBest; onAdd: Return
             </span>
           ) : (
             <span className="mt-1 text-sm text-ink-soft">
-              Nema u blizini{p.price_elsewhere != null && <>; drugdje od {formatEur(p.price_elsewhere)}</>}
+              Nema u blizini{p.price_elsewhere != null && <>, drugdje od {formatEur(p.price_elsewhere)}</>}
             </span>
           )}
           {piece && (

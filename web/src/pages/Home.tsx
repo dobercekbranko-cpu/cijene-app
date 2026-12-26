@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
@@ -15,6 +15,12 @@ import type { SearchResponse, SearchResult } from '../api'
 
 const SUGGESTIONS = ['mlijeko', 'kava', 'jaja', 'kruh', 'ulje', 'čokolada', 'voda', 'brašno']
 
+/** The most results one search brings. */
+const LIMIT = 50
+
+/** An answer with the words it belongs to: while the next search runs, the old rows stay on the screen. */
+type Answer = SearchResponse & { query: string }
+
 export default function Home() {
   const { api, data, setSettings } = useApp()
   const near = useNear()
@@ -24,6 +30,9 @@ export default function Home() {
   const [query, setQuery] = useState(text)
   const inputId = useId()
   const [scan, setScan] = useState(false)
+  const [tries, setTries] = useState(0)
+  const retry = () => setTries((n) => n + 1)
+  const box = useRef<HTMLInputElement>(null)
 
   // When the address changes from outside (Back button, a link), follow it.
   const urlQ = params.get('q') ?? ''
@@ -35,24 +44,30 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlQ])
 
+  function searchFor(q: string) {
+    setQuery(q)
+    setParams(q ? { q } : {}, { replace: true })
+  }
+
   // Wait a moment after typing before searching, and keep the query in the address so Back works.
+  // Nothing waits once the address is right: a late change would pull the person back from a product.
+  const typed = text.trim()
   useEffect(() => {
-    const t = setTimeout(() => {
-      setQuery(text.trim())
-      setParams(text.trim() ? { q: text.trim() } : {}, { replace: true })
-    }, 280)
+    if (typed === urlQ) return
+    const t = setTimeout(() => searchFor(typed), 280)
     return () => clearTimeout(t)
-  }, [text, setParams])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed, urlQ])
 
   const results = useAsync(
-    query.length >= 2 ? (s) => api.search(query, { limit: 50, near: near ?? undefined }, s) : null,
-    [query, near?.id],
+    query.length >= 2 ? (s) => api.search(query, { limit: LIMIT, near: near ?? undefined }, s).then((r) => ({ ...r, query })) : null,
+    [query, near?.id, tries],
   )
 
   const searching = query.length >= 2
 
   // A search that found something and stayed on the screen for a while is worth keeping.
-  const found = results.status === 'done' && results.value.results.length > 0
+  const found = results.status === 'done' && results.value.query === query && results.value.results.length > 0
   useEffect(() => {
     if (!found || query.length < 3 || /^\d+$/.test(query)) return
     const t = setTimeout(() => setSettings((s) => ({ recent: [query, ...(s.recent ?? []).filter((r) => r !== query && !query.startsWith(r))].slice(0, 8) })), 2000)
@@ -64,13 +79,18 @@ export default function Home() {
     <div className="flex flex-col gap-6">
       <div>
         <PageTitle>Što kupujete?</PageTitle>
-        <form role="search" className="mt-3" onSubmit={(e) => (e.preventDefault(), setQuery(text.trim()))}>
+        <form role="search" className="mt-3" onSubmit={(e) => {
+            e.preventDefault()
+            searchFor(typed)
+            box.current?.blur() // puts the phone's keyboard away, so the results can be seen
+          }}>
           <label htmlFor={inputId} className="sr-only">
             Traži proizvod
           </label>
           <div className="flex items-stretch rounded-lg border-2 border-ink bg-card focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-sea">
             <input
               id={inputId}
+              ref={box}
               type="search"
               enterKeyHint="search"
               autoComplete="off"
@@ -100,6 +120,13 @@ export default function Home() {
                 </button>
               </li>
             ))}
+            {recent.length > 0 && (
+              <li className="shrink-0">
+                <button type="button" onClick={() => setSettings({ recent: [] })} className="min-h-11 px-2 font-semibold text-sea underline underline-offset-4">
+                  Obriši zadnje pretrage
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </div>
@@ -113,12 +140,12 @@ export default function Home() {
       />
 
       {searching ? (
-        <Results state={results} query={query} />
+        <Results state={results} query={query} onRetry={retry} />
       ) : (
         <>
-          <OfferShelf />
-          <Categories />
-          <Nearby />
+          <OfferShelf tries={tries} onRetry={retry} />
+          <Categories tries={tries} />
+          <Nearby tries={tries} />
         </>
       )}
     </div>
@@ -126,11 +153,13 @@ export default function Home() {
 }
 
 /** The best offers nearby, standing on one shelf that slides sideways. */
-function OfferShelf() {
+function OfferShelf({ tries, onRetry }: { tries: number; onRetry: () => void }) {
   const { api } = useApp()
   const near = useNear()
-  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 100 }, s) : null, [near?.id])
-  if (state.status === 'error' || (state.status === 'done' && state.value.offers.length === 0)) return null
+  const state = useAsync(near ? (s) => api.offers({ ...near, limit: 100 }, s) : null, [near?.id, tries])
+  // The one place on the first screen that says the prices cannot be reached; the parts below just wait.
+  if (state.status === 'error') return <ErrorNote message={state.message} onRetry={onRetry} />
+  if (state.status === 'done' && state.value.offers.length === 0) return null
   const offers = state.status === 'done' ? pickOffers(state.value.offers) : null
   return (
     <section aria-labelledby="shelf-h">
@@ -178,23 +207,23 @@ function OfferShelf() {
   )
 }
 
-function Nearby() {
+function Nearby({ tries }: { tries: number }) {
   const { api, meta } = useApp()
   const near = useNear()
-  const stores = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.id])
+  const stores = useAsync(near ? (s) => api.storesNear(near, s) : null, [near?.id, tries])
   if (stores.status !== 'done') return null
   const n = stores.value.stores.length
   const chains = new Set(stores.value.stores.map((s) => s.chain)).size
   return (
     <section aria-labelledby="near-h">
       <h2 id="near-h" className="h-part">
-        {n} {plural(n, 'trgovina', 'trgovine', 'trgovina')} oko vas
+        {near?.stores ? `${n} ${plural(n, 'odabrana trgovina', 'odabrane trgovine', 'odabranih trgovina')}` : `${n} ${plural(n, 'trgovina', 'trgovine', 'trgovina')} u blizini`}
       </h2>
       <p className="mt-1.5 text-ink-soft">
         {n > 0 ? (
           <>
-            Uspoređujemo službene cijene {chains} {plural(chains, 'lanca', 'lanca', 'lanaca')} u krugu od {near?.radius_km} km
-            {meta && <>, objavljene {formatDateLong(meta.latest_price_date)}</>}{' '}
+            Uspoređujemo službene cijene {chains} {plural(chains, 'lanca', 'lanca', 'lanaca')}{near?.stores ? '' : ` u krugu od ${near?.radius_km} km`}
+            {meta && <>, objavljene {formatDateLong(meta.latest_price_date)}</>}.{' '}
             <Link to="/karta" className="font-semibold text-sea underline underline-offset-4">
               Pogledajte kartu
             </Link>
@@ -215,20 +244,22 @@ function BarcodeIcon() {
   )
 }
 
-function Results({ state, query }: { state: ReturnType<typeof useAsync<SearchResponse>>; query: string }) {
+function Results({ state, query: typed, onRetry }: { state: ReturnType<typeof useAsync<Answer>>; query: string; onRetry: () => void }) {
   const add = useAddToBasket()
   if (state.status === 'loading' || state.status === 'idle') return <Spinner label="Tražim…" />
-  if (state.status === 'error') return <ErrorNote message={state.message} />
+  if (state.status === 'error') return <ErrorNote message={state.message} onRetry={onRetry} />
+  const query = state.value.query
+  const old = query !== typed
   const list = state.value.results.filter((r) => r.min_price != null)
   const elsewhere = state.value.results.filter((r) => r.min_price == null)
   return (
-    <section aria-labelledby="res-h">
+    <section aria-labelledby="res-h" aria-busy={old} className={old ? 'opacity-60' : ''}>
       <h2 id="res-h" className="h-part mb-2" aria-live="polite">
-        {list.length === 0 ? elsewhere.length ? 'Ništa u vašem krugu' : `Nema proizvoda za „${query}”` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini`}
+        {list.length === 0 ? elsewhere.length ? 'Ništa u vašem krugu' : `Nema proizvoda za „${query}”` : state.value.results.length >= LIMIT ? `Prvih ${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} u blizini`}
       </h2>
       {state.value.corrected && (
         <p className="-mt-1 mb-2 text-ink-soft">
-          Nema ničega za „{query}”. Prikazujemo rezultate za <strong className="text-ink">„{state.value.corrected}”</strong>.
+          Za „{query}” nema ničega. Prikazujemo rezultate za <strong className="text-ink">„{state.value.corrected}”</strong>.
         </p>
       )}
       {list.length === 0 && elsewhere.length === 0 && (

@@ -82,6 +82,7 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   line-height: 1.45;
+  overflow-wrap: break-word; /* very long names on a narrow phone */
   text-rendering: optimizeLegibility;
 }
 
@@ -221,6 +222,12 @@ h1[tabindex='-1']:focus {
   box-shadow: 0 1px 3px rgb(16 42 67 / 0.45);
   cursor: pointer;
   padding: 0;
+}
+/* A finger needs more room than the drawn pin. */
+.store-pin::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
 }
 .store-pin.approx {
   border-style: dashed;

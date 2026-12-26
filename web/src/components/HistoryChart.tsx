@@ -18,7 +18,8 @@ export function HistoryChart({ productKey }: { productKey: string }) {
   const nameOf = (code: string) => meta?.chains.find((c) => c.code === code)?.name ?? code.charAt(0).toUpperCase() + code.slice(1)
   const [days, setDays] = useState<HistoryDays>(90)
   const name = useId()
-  const state = useAsync((s) => api.history(productKey, days, s), [productKey, days])
+  const [tries, setTries] = useState(0)
+  const state = useAsync((s) => api.history(productKey, days, s), [productKey, days, tries])
 
   return (
     <section aria-labelledby="hist-h" className="band">
@@ -44,7 +45,7 @@ export function HistoryChart({ productKey }: { productKey: string }) {
         </div>
       </fieldset>
 
-      {state.status === 'error' && <ErrorNote message={state.message} />}
+      {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Učitavam povijest cijena…" />}
       {state.status === 'done' && (
         <Chart

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useApp } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
-import { formatDistance } from '../lib/format'
+import { formatDistance, plural } from '../lib/format'
 import { ChainName, ErrorNote, PageTitle, Spinner } from '../components/bits'
+import { fold } from '../lib/text'
 import type { ProfileSettings } from '../storage/profileStore'
 
 const CHOICES: { value: NonNullable<ProfileSettings['compare']>; label: string; about: string }[] = [
@@ -42,8 +43,9 @@ export default function MyShopsPage() {
           <h2 id="ch-h" className="h-part mb-2">
             Moji lanci
           </h2>
-          {chains.length === 0 && <p className="mb-2 text-ink-soft">Dok ne odaberete nijedan, uspoređujemo sve.</p>}
-          <ul className="band-list divide-y divide-line">
+          {!meta && <p className="text-ink-soft">Popis lanaca se još učitava. Ako se ne pojavi, provjerite internet.</p>}
+          {meta && chains.length === 0 && <p className="mb-2 text-ink-soft">Dok ne odaberete nijedan, uspoređujemo sve.</p>}
+          <ul className={meta ? 'band-list divide-y divide-line' : 'hidden'}>
             {[...(meta?.chains ?? [])]
               .sort((a, b) => b.stores - a.stores)
               .map((c) => (
@@ -58,7 +60,7 @@ export default function MyShopsPage() {
                       className="size-5 accent-sea"
                     />
                     <ChainName code={c.code} name={c.name} className="text-lg" />
-                    <span className="ml-auto text-sm text-ink-soft">{c.stores}</span>
+                    <span className="ml-auto text-sm text-ink-soft">{c.stores} {plural(c.stores, 'trgovina', 'trgovine', 'trgovina')}</span>
                   </label>
                 </li>
               ))}
@@ -71,16 +73,25 @@ export default function MyShopsPage() {
 }
 
 const MAX_STORES = 50
+/** Shops listed before the person has to narrow the search. */
+const SHOWN = 40
 
 function Stores() {
   const { api, data, setSettings } = useApp()
   const s = data!.settings
   const mine = s.myStores ?? []
   const [filter, setFilter] = useState('')
-  const state = useAsync((sig) => api.storesNear({ lat: s.place.lat, lon: s.place.lon, radius_km: s.radiusKm }, sig), [s.place.lat, s.place.lon, s.radiusKm])
-  const words = filter.toLowerCase().trim()
+  const [tries, setTries] = useState(0)
+  const [said, setSaid] = useState('')
+  const state = useAsync((sig) => api.storesNear({ lat: s.place.lat, lon: s.place.lon, radius_km: s.radiusKm }, sig), [s.place.lat, s.place.lon, s.radiusKm, tries])
+  const words = fold(filter).split(/\s+/).filter(Boolean)
   const near = state.status === 'done' ? state.value.stores.filter((x) => !mine.some((m) => m.id === x.id)) : []
-  const shown = near.filter((x) => !words || `${x.chain_name} ${x.address} ${x.city}`.toLowerCase().includes(words)).slice(0, 40)
+  // Every word, in any order and without accents: "spar ilica", "subiceva".
+  const match = near.filter((x) => {
+    const t = fold(`${x.chain_name} ${x.address} ${x.city}`)
+    return words.every((w) => t.includes(w))
+  })
+  const shown = match.slice(0, SHOWN)
   return (
     <>
       <section aria-labelledby="ms-h">
@@ -101,10 +112,13 @@ function Stores() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSettings((x) => ({ myStores: (x.myStores ?? []).filter((y) => y.id !== m.id) }))}
+                  onClick={() => {
+                    setSettings((x) => ({ myStores: (x.myStores ?? []).filter((y) => y.id !== m.id) }))
+                    setSaid(`Uklonjeno: ${m.chain_name}, ${m.address}.`)
+                  }}
                   className="min-h-11 px-2 font-semibold text-sea underline underline-offset-4"
                 >
-                  Makni<span className="sr-only"> {m.chain_name}, {m.address}</span>
+                  Ukloni<span className="sr-only"> {m.chain_name}, {m.address}</span>
                 </button>
               </li>
             ))}
@@ -121,7 +135,11 @@ function Stores() {
           <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} className="mt-1 min-h-12 w-full rounded-lg border-2 border-ink bg-card px-3 font-normal" />
         </label>
         {state.status === 'loading' && <Spinner label="Tražim trgovine…" />}
-        {state.status === 'error' && <ErrorNote message={state.message} />}
+        {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
+        <p role="status" className="sr-only">
+          {said}
+        </p>
+        {mine.length >= MAX_STORES && <p className="mt-2">Odabrali ste najviše što može, {MAX_STORES} trgovina. Uklonite neku da dodate drugu.</p>}
         {state.status === 'done' && (
           <ul className="band-list mt-3 divide-y divide-line">
             {shown.map((x) => (
@@ -135,10 +153,11 @@ function Stores() {
                 <button
                   type="button"
                   disabled={mine.length >= MAX_STORES}
-                  onClick={() =>
+                  onClick={() => {
                     setSettings((y) => ({ myStores: [...(y.myStores ?? []), { id: x.id, chain: x.chain, chain_name: x.chain_name, address: x.address, city: x.city }] }))
-                  }
-                  className="min-h-11 rounded-lg border-2 border-sea px-3 font-semibold text-sea hover:bg-sea-wash"
+                    setSaid(`Dodano: ${x.chain_name}, ${x.address}.`)
+                  }}
+                  className="min-h-11 rounded-lg border-2 border-sea px-3 font-semibold text-sea hover:bg-sea-wash disabled:opacity-60"
                 >
                   Dodaj<span className="sr-only"> {x.chain_name}, {x.address}</span>
                 </button>
@@ -146,6 +165,11 @@ function Stores() {
             ))}
             {shown.length === 0 && <li className="px-4 py-3 text-ink-soft">Nema takve trgovine u ovom krugu.</li>}
           </ul>
+        )}
+        {match.length > shown.length && (
+          <p className="mt-2 text-ink-soft">
+            Prikazano je {shown.length} najbližih od {match.length}. Za ostale upišite lanac ili ulicu.
+          </p>
         )}
       </section>
     </>

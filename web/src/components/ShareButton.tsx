@@ -1,31 +1,33 @@
 import { useState } from 'react'
-import { encodeList, publicUrl } from '../lib/share'
+import { listAsText, publicUrl, shareLink } from '../lib/share'
 import { nativeShare } from '../lib/native'
 import type { ListItem } from '../lib/basket'
 
-/** Send the basket to someone as a link. The list is inside the link; no server keeps it. */
-export function ShareButton({ items }: { items: ListItem[] }) {
+/** Send the list to someone as text with a link. The list is inside the link; no server keeps it. */
+export function ShareButton({ items, name = '' }: { items: ListItem[]; name?: string }) {
   const [message, setMessage] = useState<string | null>(null)
   const base = publicUrl(window.location, import.meta.env.VITE_PUBLIC_URL as string | undefined)
   if (!base || !items.length) return null
 
   async function share() {
-    const url = `${base}#/popis/${encodeList(items)}`
+    // A list too long for a link goes as text, which can be pasted into the app.
+    const url = shareLink(base!, items, name) ?? base!
+    const text = listAsText(items, name || 'Popis za kupnju')
     setMessage(null)
-    if (await nativeShare('Moj popis za kupnju:', url)) return
+    if (await nativeShare(text, url)) return
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Popis za kupnju', text: 'Moj popis za kupnju:', url })
+        await navigator.share({ title: 'Popis za kupnju', text, url })
         return
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') return // the person closed the share sheet
       }
     }
     try {
-      await navigator.clipboard.writeText(url)
-      setMessage('Poveznica je kopirana. Zalijepite je u poruku.')
+      await navigator.clipboard.writeText(`${text}\n\n${url}`)
+      setMessage('Popis i poveznica su kopirani. Zalijepite ih u poruku.')
     } catch {
-      setMessage('Poveznicu nije moguće kopirati na ovom uređaju.')
+      setMessage('Popis nije moguće kopirati na ovom uređaju.')
     }
   }
 

@@ -11,30 +11,39 @@ import { GroupedStores } from '../components/StoreGroups'
 import { groupStores, type StoreGroup } from '../lib/groupStores'
 import { ClosestButton, ClosestShopDialog, type ChainChoice } from '../components/ClosestShop'
 import { FollowButton } from '../components/FollowButton'
-import { PackList, perPiece } from '../components/PackList'
+import { PackList, betterPack, perPiece } from '../components/PackList'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { useAddToBasket } from '../components/AddToBasket'
-import type { ChainElsewhere, Product, ProductPricesResponse, SimilarProduct, StorePrice } from '../api'
+import type { ChainElsewhere, Product, ProductAtBest, ProductPricesResponse, SimilarProduct, StorePrice } from '../api'
 
 export default function ProductPage() {
   const { key = '' } = useParams()
+  // A new page for every product: opening another pack must never show the old prices under it.
+  return <ProductView key={key} productKey={key} />
+}
+
+function ProductView({ productKey: key }: { productKey: string }) {
   const { api } = useApp()
   const near = useNear()
   const navigate = useNavigate()
-  const state = useAsync(near ? (s) => api.productPrices(key, near, s) : null, [key, near?.id])
+  const [tries, setTries] = useState(0)
+  const state = useAsync(near ? (s) => api.productPrices(key, near, s) : null, [key, near?.id, tries])
 
   return (
     <div className="flex flex-col gap-5">
       <button type="button" onClick={() => navigate(-1)} className="-ml-1 flex min-h-11 items-center gap-1 self-start font-semibold text-sea">
         <span aria-hidden="true">‹</span> Natrag
       </button>
-      {state.status === 'error' && <ErrorNote message={state.message} />}
+      {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Učitavam cijene…" />}
       {state.status === 'done' && <Loaded data={state.value} />}
       {state.status === 'done' && <HistoryChart productKey={key} />}
     </div>
   )
 }
+
+/** Rows of prices before the button for the rest: with twenty chains the page is endless. */
+const SHOWN = 8
 
 function Loaded({ data }: { data: ProductPricesResponse }) {
   const { product, prices } = data
@@ -45,6 +54,7 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
   const near = useNear()
   const size = formatSize(product.quantity, product.unit)
   const best = prices[0]
+  const [showAll, setShowAll] = useState(false)
   const groups = groupStores(prices, (p) => [p.effective_price, p.price, p.special_price, p.available].join('|'))
   const about = [product.brand && !product.name.toLowerCase().includes(product.brand.toLowerCase()) ? product.brand : null, sizeNote(product.name, size) ? size : null].filter(Boolean).join(', ')
 
@@ -60,7 +70,7 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
         </div>
         <div aria-hidden="true" className="rail" />
         {best ? (
-          <BestPrice best={best} product={product} count={prices.length} onClosest={setClosest} />
+          <BestPrice best={best} product={product} packs={packs} count={prices.length} onClosest={setClosest} />
         ) : (
           <div className="px-4 py-5">
             <h2 className="h-part">Nema ga u blizini</h2>
@@ -82,7 +92,7 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
           </h2>
           <PriceRange prices={prices} />
           <ol className="band-list divide-y divide-line">
-            {groups.map((g, i) => (
+            {(showAll ? groups : groups.slice(0, SHOWN)).map((g, i) => (
               <PriceRow
                 key={g.first.store.id}
                 g={g}
@@ -92,6 +102,11 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
               />
             ))}
           </ol>
+          {!showAll && groups.length > SHOWN && (
+            <button type="button" onClick={() => setShowAll(true)} className="mt-3 min-h-12 w-full rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
+              Prikaži i više cijene ({groups.length - SHOWN})
+            </button>
+          )}
         </section>
       )}
 
@@ -146,12 +161,13 @@ function Elsewhere({ chains, narrowed, onClosest }: { chains: ChainElsewhere[]; 
   )
 }
 
-function BestPrice({ best, product, count, onClosest }: { best: StorePrice; product: Product; count: number; onClosest: (c: ChainChoice) => void }) {
+function BestPrice({ best, product, packs, count, onClosest }: { best: StorePrice; product: Product; packs: ProductAtBest[]; count: number; onClosest: (c: ChainChoice) => void }) {
   const { data, setItemQty } = useApp()
   const add = useAddToBasket()
   const inList = data?.list.items.find((i) => i.key === product.key)
   const verdict = judgeDiscount(best)
   const size = formatSize(product.quantity, product.unit)
+  const better = betterPack(product, best, packs)
 
   return (
     <section aria-labelledby="best-h" className="px-4 pb-5">
@@ -166,32 +182,38 @@ function BestPrice({ best, product, count, onClosest }: { best: StorePrice; prod
             <span className="block">{best.store.address}</span>
             <span className="block text-sm text-ink-soft">
               {distanceFromYou(best.store.distance_km, best.store.location_precision)}
-              {best.store.location_precision === 'town' && ' (približna lokacija)'}
             </span>
+            {!best.available && <span className="block text-sm font-semibold text-miss">Trgovina je objavila da je rasprodano.</span>}
           </p>
         </div>
       </div>
-      <p className="mt-2 text-sm text-ink-soft">
+      <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-sm text-ink-soft [&>dd]:tabular-nums [&>dd]:text-right [&>dd]:font-semibold [&>dd]:text-ink">
         {best.special_price != null && best.special_price < best.price && (
           <>
-            Redovna cijena <span className="num font-semibold text-ink">{formatEur(best.price)}</span>.{' '}
-          </>
-        )}
-        {best.unit_price != null && (
-          <>
-            <span className="num font-semibold text-ink">{formatEur(best.unit_price)}</span> {unitPerLabel(best.unit_price_per, product.unit)}.{' '}
+            <dt>Redovna cijena</dt>
+            <dd>{formatEur(best.price)}</dd>
           </>
         )}
         {perPiece(best.effective_price, product.pack_count) && (
           <>
-            U pakiranju je {product.pack_count} kom, <span className="num font-semibold text-ink">{perPiece(best.effective_price, product.pack_count)}</span>.{' '}
+            <dt>Po komadu, u pakiranju je {product.pack_count} kom</dt>
+            <dd>{formatEur(best.effective_price / product.pack_count!)}</dd>
+          </>
+        )}
+        {best.unit_price != null && (
+          <>
+            <dt>Cijena {unitPerLabel(best.unit_price_per, product.unit)}</dt>
+            <dd>{formatEur(best.unit_price)}</dd>
           </>
         )}
         {best.anchor_price != null && (
           <>
-            Bazna cijena{best.anchor_price_date ? ` (${formatDateLong(best.anchor_price_date)})` : ''} <span className="num">{formatEur(best.anchor_price)}</span>.{' '}
+            <dt>Bazna cijena{best.anchor_price_date ? `, ${formatDateLong(best.anchor_price_date)}` : ''}</dt>
+            <dd>{formatEur(best.anchor_price)}</dd>
           </>
         )}
+      </dl>
+      <p className="mt-1">
         <PublishedOn start date={best.price_date} />
       </p>
 
@@ -202,8 +224,24 @@ function BestPrice({ best, product, count, onClosest }: { best: StorePrice; prod
       )}
       {verdict.kind !== 'none' && verdict.kind !== 'real' && (
         <p className="mt-3 border-l-4 border-miss pl-3">
-          <strong>Oprez: akcija nije najniža cijena.</strong> U zadnjih 30 dana bilo je i {formatEur(verdict.low30)}.
+          <strong>Oprez: akcija nije najniža cijena.</strong> U zadnjih 30 dana cijena je bila i <span className="num">{formatEur(verdict.low30)}</span>.
         </p>
+      )}
+
+      {better && (
+        <Link to={`/proizvod/${encodeURIComponent(better.pack.key)}`} className="mt-3 flex min-h-13 items-center justify-between gap-3 rounded-lg bg-sea-wash px-3.5 py-2 text-sea">
+          <span className="min-w-0">
+            <span className="block font-semibold leading-snug underline underline-offset-4">
+              {better.pack.pack_count ? `Pakiranje od ${better.pack.pack_count} kom` : `Pakiranje ${formatSize(better.pack.quantity, better.pack.unit) ?? better.pack.name}`} je povoljnije
+            </span>
+            <span className="block text-sm text-ink">
+              {better.text}
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-2xl leading-none">
+            ›
+          </span>
+        </Link>
       )}
 
       <div className="mt-4">
@@ -247,24 +285,24 @@ function PriceRow({ g, cheapest, onClosest }: { g: StoreGroup<StorePrice>; cheap
   return (
     <li className="px-4 py-3">
       <div className="flex items-start gap-3">
-      <GroupedStores first={p.store} others={g.others.map((o) => o.store)} />
-      <div className="flex flex-col items-end text-right">
-        {cheapest ? <ShelfTag amount={p.effective_price} size="sm" /> : <PriceFigure amount={p.effective_price} />}
-        {cheapest && <span className="sr-only"> (najjeftinije)</span>}
-        {!p.available && <p className="text-sm font-semibold text-miss">rasprodano</p>}
-        {p.special_price != null && (
-          <p className="mt-1 text-sm text-ink-soft">
-            <span className="font-semibold text-ink">akcija</span>
-            {p.special_price < p.price && (
-              <>
-                , prije <span className="num">{formatEur(p.price)}</span>
-              </>
-            )}
-          </p>
-        )}
+        <GroupedStores first={p.store} others={g.others.map((o) => o.store)} />
+        <div className="flex flex-col items-end text-right">
+          {cheapest ? <ShelfTag amount={p.effective_price} size="sm" /> : <PriceFigure amount={p.effective_price} />}
+          {cheapest && <span className="sr-only"> (najjeftinije)</span>}
+          {!p.available && <p className="text-sm font-semibold text-miss">rasprodano</p>}
+          {p.special_price != null && (
+            <p className="mt-1 text-sm text-ink-soft">
+              <span className="font-semibold text-ink">akcija</span>
+              {p.special_price < p.price && (
+                <>
+                  , prije <span className="num">{formatEur(p.price)}</span>
+                </>
+              )}
+            </p>
+          )}
+        </div>
       </div>
-      </div>
-      {onClosest && <ClosestButton chain={{ code: p.store.chain, name: p.store.chain_name }} onOpen={onClosest} className="mt-1.5" />}
+      {onClosest && <ClosestButton quiet chain={{ code: p.store.chain, name: p.store.chain_name }} onOpen={onClosest} />}
     </li>
   )
 }

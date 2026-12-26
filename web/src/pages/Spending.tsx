@@ -3,6 +3,7 @@ import { useApp } from '../state/AppState'
 import { byMonth, byShop, parseAmount, todayIso } from '../lib/spending'
 import { formatDateLong, formatEur, plural } from '../lib/format'
 import { PageTitle } from '../components/bits'
+import { DeleteButton } from '../components/DeleteButton'
 import { newId } from '../storage/profileStore'
 
 const MONTHS = ['Siječanj', 'Veljača', 'Ožujak', 'Travanj', 'Svibanj', 'Lipanj', 'Srpanj', 'Kolovoz', 'Rujan', 'Listopad', 'Studeni', 'Prosinac']
@@ -26,6 +27,7 @@ export default function SpendingPage() {
   const [error, setError] = useState<string | null>(null)
   const [limit, setLimit] = useState(budget ? String(budget).replace('.', ',') : '')
   const [saved, setSaved] = useState('')
+  const [plan, setPlan] = useState<{ text: string; bad?: boolean }>({ text: '' })
 
   function add(e: React.FormEvent) {
     e.preventDefault()
@@ -72,8 +74,8 @@ export default function SpendingPage() {
           <ul className="mt-3 border-t border-line pt-2">
             {shops.slice(0, 6).map((s) => (
               <li key={s.where} className="flex justify-between gap-3 py-0.5">
-                <span>{s.where}</span>
-                <span className="num font-semibold">{formatEur(s.total)}</span>
+                <span className="min-w-0 break-words">{s.where}</span>
+                <span className="num shrink-0 font-semibold">{formatEur(s.total)}</span>
               </li>
             ))}
           </ul>
@@ -83,12 +85,12 @@ export default function SpendingPage() {
           onSubmit={(e) => {
             e.preventDefault()
             const n = limit.trim() ? parseAmount(limit) : 0
-            if (n == null) return setSaved('Plan upišite kao broj, npr. 300.')
+            if (n == null) return setPlan({ text: 'Upišite plan kao broj, npr. 300.', bad: true })
             setSettings({ budget: n })
-            setSaved(n ? `Mjesečni plan je ${formatEur(n)}.` : 'Mjesečni plan je maknut.')
+            setPlan({ text: n ? `Mjesečni plan je ${formatEur(n)}.` : 'Mjesečni plan je uklonjen.' })
           }}
         >
-          <label className="grow font-semibold">
+          <label className="min-w-0 grow font-semibold">
             Mjesečni plan u eurima
             <input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} className="num mt-1 min-h-12 w-full rounded-lg border-2 border-ink bg-card px-3 font-normal" />
           </label>
@@ -96,18 +98,21 @@ export default function SpendingPage() {
             Spremi plan
           </button>
         </form>
+        <p role="status" className={plan.text ? `mt-1.5 ${plan.bad ? 'text-miss' : 'text-sm text-ink-soft'}` : 'sr-only'}>
+          {plan.text}
+        </p>
       </section>
 
       <form onSubmit={add} aria-labelledby="add-buy-h" className="band flex flex-col gap-3">
         <h2 id="add-buy-h" className="h-part">
           Nova kupnja
         </h2>
-        <div className="flex gap-2.5">
-          <label className="w-2/5 font-semibold">
+        <div className="flex items-end gap-2.5">
+          <label className="w-2/5 shrink-0 font-semibold">
             Iznos u eurima
             <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="num mt-1 min-h-12 w-full rounded-lg border-2 border-ink bg-card px-3 font-normal" />
           </label>
-          <label className="grow font-semibold">
+          <label className="min-w-0 grow font-semibold">
             Datum
             <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="mt-1 min-h-12 w-full rounded-lg border-2 border-ink bg-card px-3 font-normal" />
           </label>
@@ -138,7 +143,7 @@ export default function SpendingPage() {
             </h2>
             <ul className="flex flex-col gap-1.5">
               {months.map((m) => (
-                <li key={m.month} className="grid grid-cols-[8.5rem_1fr_5rem] items-center gap-2">
+                <li key={m.month} className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-2">
                   <span>{monthName(m.month)}</span>
                   <span aria-hidden="true" className="h-3 rounded-r bg-sea" style={{ width: `${(m.total / most) * 100}%` }} />
                   <span className="num text-right font-semibold">{formatEur(m.total)}</span>
@@ -155,22 +160,21 @@ export default function SpendingPage() {
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .slice(0, 50)
                 .map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 px-4 py-2">
+                  <li key={p.id} className="flex flex-wrap items-center justify-end gap-x-3 px-4 py-2">
                     <span className="min-w-0 flex-1">
                       <span className="font-semibold">{p.where}</span>
                       <span className="block text-sm text-ink-soft">{formatDateLong(p.date)}</span>
                     </span>
                     <span className="num font-semibold">{formatEur(p.amount)}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSettings((s) => ({ spending: (s.spending ?? []).filter((x) => x.id !== p.id) }))}
-                      className="min-h-11 px-1 text-sm font-semibold text-sea underline underline-offset-4"
-                    >
-                      Obriši<span className="sr-only"> {p.where}, {formatEur(p.amount)}</span>
-                    </button>
+                    <DeleteButton
+                      className="text-sm"
+                      what={`${p.where}, ${formatEur(p.amount)}`}
+                      onDelete={() => setSettings((s) => ({ spending: (s.spending ?? []).filter((x) => x.id !== p.id) }))}
+                    />
                   </li>
                 ))}
             </ul>
+            {list.length > 50 && <p className="mt-2 text-ink-soft">Prikazano je 50 najnovijih.</p>}
           </section>
         </>
       )}

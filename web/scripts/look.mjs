@@ -101,6 +101,12 @@ async function run(width, prefix) {
   await look('15-potrosnja')
   await go('/u-trgovini')
   await look('16-u-trgovini')
+  await go('/recepti')
+  await look('16a-recepti')
+  await page.locator('main a[href*="/recepti/"]').first().click()
+  await look('16b-recept')
+  await go('/tjedni-plan')
+  await look('16c-tjedni-plan')
   // The dark look, on the screens with the most on them.
   await go('/ja')
   await page.getByText('Tamno', { exact: true }).first().click()

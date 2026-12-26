@@ -9,8 +9,8 @@
 // Lists and settings are always stored per profile, so neither path needs a rewrite.
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { normalizeListItem, type ListItem } from '../lib/basket'
-import { RADIUS_DEFAULT_KM } from '../lib/geo'
+import { MAX_BASKET_ITEMS, normalizeListItem, type ListItem } from '../lib/basket'
+import { clampRadius, RADIUS_DEFAULT_KM } from '../lib/geo'
 
 export interface PlaceSetting {
   lat: number
@@ -49,6 +49,15 @@ export interface ProfileSettings {
   spending?: Purchase[]
   /** Euros a month. */
   budget?: number
+  /** Dishes of the week. */
+  plan?: PlanSetting
+}
+
+export interface PlanSetting {
+  /** How many people eat. */
+  portions: number
+  /** Recipe ids, Monday first; null = nothing planned. */
+  days: (string | null)[]
 }
 
 export type Theme = 'auto' | 'light' | 'dark'
@@ -223,7 +232,103 @@ export class ProfileStore {
     await tx.done
   }
 
+  /** Put a saved copy in place of everything this profile has: all of it, or nothing if it fails. */
+  async restore(profileId: string, backup: Backup, now = new Date()): Promise<void> {
+    const db = await this.dbp
+    const tx = db.transaction(['meta', 'settings', 'lists'], 'readwrite')
+    const lists = tx.objectStore('lists')
+    for (const k of await lists.index('byProfile').getAllKeys(profileId)) await lists.delete(k)
+    const made = backup.lists.map((l, i): ShoppingList => ({ ...l, id: newId('list'), profileId, createdAt: l.createdAt ?? new Date(now.getTime() + i).toISOString() }))
+    for (const l of made) await lists.put(l)
+    await tx.objectStore('settings').put({ ...backup.settings, profileId })
+    await tx.objectStore('meta').put({ key: 'openList:' + profileId, value: made[backup.open].id })
+    await tx.done
+  }
+
   async close(): Promise<void> {
     ;(await this.dbp).close()
   }
+}
+
+// ---------------------------------------------------------------------------
+// A copy of the person's data in a file of their own
+// ---------------------------------------------------------------------------
+
+type Saved<T> = Omit<T, 'profileId'>
+export interface Backup {
+  app: 'cijene'
+  version: 1
+  savedAt: string
+  settings: Saved<ProfileSettings>
+  lists: Omit<ShoppingList, 'id' | 'profileId'>[]
+  /** Which of the lists was open. */
+  open: number
+}
+
+/** Bigger than any real copy; a wrong file is refused before it is read. */
+export const BACKUP_MAX_CHARS = 3_000_000
+
+export function makeBackup(d: DeviceData, now = new Date()): string {
+  const { profileId: _p, ...settings } = d.settings
+  const lists = d.lists.map(({ id: _i, profileId: _q, ...l }) => l)
+  const backup: Backup = { app: 'cijene', version: 1, savedAt: now.toISOString(), settings, lists, open: Math.max(0, d.lists.findIndex((l) => l.id === d.list.id)) }
+  return JSON.stringify(backup)
+}
+
+type Raw = Record<string, unknown>
+const isObj = (x: unknown): x is Raw => typeof x === 'object' && x !== null && !Array.isArray(x)
+const isText = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 300
+const isNum = (x: unknown, min: number, max: number): x is number => typeof x === 'number' && x >= min && x <= max
+const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d\d-\d\d/.test(x) && !Number.isNaN(Date.parse(x))
+const textOrNull = (x: unknown) => x == null || isText(x)
+const rows = (x: unknown, ok: (r: Raw) => boolean, max: number) => (Array.isArray(x) ? x.filter((r): r is Raw => isObj(r) && ok(r)).slice(0, max) : [])
+
+/**
+ * Reads a saved copy. Throws an Error with a message for the person when it is not one.
+ * A single damaged entry is left out; fields this version does not know are kept.
+ */
+export function readBackup(text: string): Backup {
+  const wrong = new Error('Ovo nije kopija podataka iz aplikacije Cijene ili nije potpuna.')
+  if (text.length > BACKUP_MAX_CHARS) throw wrong
+  let b: unknown
+  try {
+    b = JSON.parse(text.replace(/^\uFEFF/, '').trim())
+  } catch {
+    throw wrong
+  }
+  if (!isObj(b) || b.app !== 'cijene' || !isDay(b.savedAt) || !isObj(b.settings) || !Array.isArray(b.lists)) throw wrong
+  if (b.version !== 1) throw new Error('Kopija je spremljena u novijoj verziji aplikacije. Najprije osvježite aplikaciju.')
+
+  const s = b.settings
+  const { profileId: _p, ...rest } = s
+  const place = isObj(s.place) && isNum(s.place.lat, -90, 90) && isNum(s.place.lon, -180, 180) && isText(s.place.label) ? (s.place as unknown as PlaceSetting) : DEFAULT_PLACE
+  const settings = {
+    ...rest,
+    place,
+    radiusKm: clampRadius(isNum(s.radiusKm, 0, 1000) ? s.radiusKm : RADIUS_DEFAULT_KM),
+    localDataNoticeSeenAt: isDay(s.localDataNoticeSeenAt) ? s.localDataNoticeSeenAt : null,
+    timeValue: isNum(s.timeValue, 0, 10_000) ? s.timeValue : undefined,
+    budget: isNum(s.budget, 0, 1_000_000) ? s.budget : undefined,
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto',
+    compare: s.compare === 'chains' || s.compare === 'stores' ? s.compare : 'all',
+    myChains: Array.isArray(s.myChains) ? s.myChains.filter(isText).slice(0, 100) : [],
+    recent: Array.isArray(s.recent) ? s.recent.filter(isText).slice(0, 20) : [],
+    myStores: rows(s.myStores, (r) => Number.isInteger(r.id) && isText(r.chain) && isText(r.chain_name) && typeof r.address === 'string' && typeof r.city === 'string', 50),
+    followed: rows(s.followed, (r) => isText(r.key) && isText(r.name) && textOrNull(r.size) && (r.price === null || isNum(r.price, 0, 1_000_000)) && isDay(r.addedAt), 60),
+    cards: rows(s.cards, (r) => isText(r.id) && isText(r.name) && isText(r.code), 200),
+    spending: rows(s.spending, (r) => isText(r.id) && isDay(r.date) && isNum(r.amount, 0, 1_000_000) && typeof r.where === 'string', 20_000),
+  } as unknown as Saved<ProfileSettings>
+
+  const lists = rows(b.lists, (l) => isText(l.name) && Array.isArray(l.items), 200).map((l) => {
+    const items = rows(l.items, (i) => isText(i.key) && (i.name === undefined || isText(i.name)) && textOrNull(i.size) && (i.addedAt === undefined || isDay(i.addedAt)), MAX_BASKET_ITEMS)
+    return {
+      ...l,
+      name: l.name as string,
+      items: items.map((i) => ({ ...i, ...normalizeListItem(i as Partial<ListItem> & { key: string }) })),
+      updatedAt: isDay(l.updatedAt) ? l.updatedAt : (b.savedAt as string),
+      createdAt: isDay(l.createdAt) ? l.createdAt : undefined,
+    }
+  })
+  if (!lists.length) throw wrong
+  return { app: 'cijene', version: 1, savedAt: b.savedAt, settings, lists, open: Number.isInteger(b.open) && lists[b.open as number] ? (b.open as number) : 0 }
 }

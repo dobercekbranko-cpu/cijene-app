@@ -54,6 +54,9 @@ ALTER TABLE stores ADD COLUMN IF NOT EXISTS listed bytea;
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS sold_out bytea;
 -- Stores found by the first geocoder (exact address search) count as address-level.
 UPDATE stores SET geocode_level = 'address' WHERE location IS NOT NULL AND geocode_level IS NULL;
+-- Opening hours from OpenStreetMap, written by osm_shops.py (since 25 Dec 2026).
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS hours text;       -- as written there: 'Mo-Sa 07:00-21:00; Su off'
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS hours_seen date;  -- the day they were last read there
 CREATE INDEX IF NOT EXISTS stores_location_gix ON stores USING gist (location);
 
 CREATE TABLE IF NOT EXISTS chain_items (

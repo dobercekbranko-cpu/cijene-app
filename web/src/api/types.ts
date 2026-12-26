@@ -75,6 +75,8 @@ export interface Store {
   distance_km: number
   location_precision: LocationPrecision
   price_date: IsoDate
+  /** Opening hours as OpenStreetMap writes them; missing when not known. */
+  hours?: string | null
 }
 
 export interface StoresNearResponse {

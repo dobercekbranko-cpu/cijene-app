@@ -4,6 +4,7 @@ import { useAsync } from '../lib/useAsync'
 import { directionsUrl } from '../lib/directions'
 import { askPosition, type Position } from '../lib/gps'
 import { formatDistance, formatEur } from '../lib/format'
+import { HoursCredit, OpenHours } from './OpenHours'
 import { ApproxBadge, ErrorNote, PinIcon, PriceFigure, PublishedOn, Spinner } from './bits'
 import type { ProductKey } from '../api'
 
@@ -13,12 +14,14 @@ export interface ChainChoice {
 }
 
 /** The button under a chain's price. */
-export function ClosestButton({ chain, onOpen, className = '' }: { chain: ChainChoice; onOpen: (c: ChainChoice) => void; className?: string }) {
+export function ClosestButton({ chain, onOpen, className = '', quiet = false }: { chain: ChainChoice; onOpen: (c: ChainChoice) => void; className?: string; /** Without a frame, for long lists. */ quiet?: boolean }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(chain)}
-      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border-2 border-sea px-3 font-semibold text-sea hover:bg-sea-wash ${className}`}
+      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg text-left font-semibold text-sea ${
+        quiet ? '-ml-0.5 pr-2 text-sm underline underline-offset-4' : 'border-2 border-sea px-3 hover:bg-sea-wash'
+      } ${className}`}
     >
       <PinIcon className="shrink-0" />
       Najbliži {chain.name}
@@ -34,11 +37,13 @@ export function ClosestShopDialog({ productKey, productName, chain, onClose }: {
   const [me, setMe] = useState<Position | null>(null)
   const [gps, setGps] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
   const from = me ?? near
+  const [tries, setTries] = useState(0)
   const state = useAsync(chain && from ? (s) => api.nearest(productKey, chain.code, { lat: from.lat, lon: from.lon }, s) : null, [
     productKey,
     chain?.code,
     from?.lat,
     from?.lon,
+    tries,
   ])
 
   useEffect(() => {
@@ -97,9 +102,9 @@ export function ClosestShopDialog({ productKey, productName, chain, onClose }: {
           )}
           <div aria-live="polite">
             {state.status === 'loading' && <Spinner label="Tražim najbližu trgovinu…" />}
-            {state.status === 'error' && <ErrorNote message={state.message} />}
+            {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
             {state.status === 'done' && state.value.stores.length === 0 && (
-              <p>Nismo našli trgovinu lanca {chain.name} koja ima ovaj proizvod, a znamo joj mjesto na karti.</p>
+              <p>Nijedna trgovina lanca {chain.name} kojoj znamo mjesto na karti trenutno nema ovaj proizvod.</p>
             )}
             {state.status === 'done' && state.value.stores.length > 0 && (
               <ol className="-mx-5 divide-y divide-line border-y border-line">
@@ -117,6 +122,7 @@ export function ClosestShopDialog({ productKey, productName, chain, onClose }: {
                           {', '}
                           <PublishedOn date={store.price_date} />
                         </p>
+                        <OpenHours hours={store.hours} week={i === 0} />
                       </div>
                       <div className="flex flex-col items-end text-right">
                         <PriceFigure amount={effective_price} className="text-[1.9rem]" />
@@ -142,6 +148,7 @@ export function ClosestShopDialog({ productKey, productName, chain, onClose }: {
                 ))}
               </ol>
             )}
+            {state.status === 'done' && state.value.stores.some((x) => x.store.hours) && <HoursCredit />}
           </div>
         </div>
       )}

@@ -22,7 +22,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
     if (!d) return
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
-  }, [open])
+  }, [open, data != null]) // pressed before the saved place was read: it opens as soon as it is
 
   // Any town with a store, from the API (/places). Without internet: the built-in list of larger towns.
   const [found, setFound] = useState<{ q: string; places: Place[]; offline: boolean }>({ q: '', places: [], offline: false })
@@ -44,8 +44,23 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
     }
   }, [town, api])
 
+  // The slider moves at once; the prices are asked for only when it rests, not at every kilometre.
+  const [km, setKm] = useState<number | null>(null)
+  const save = useRef(setRadius)
+  save.current = setRadius
+  useEffect(() => {
+    if (km == null) return
+    const done = () => {
+      save.current(km)
+      setKm(null)
+    }
+    if (!open) return done()
+    const t = setTimeout(done, 350)
+    return () => clearTimeout(t)
+  }, [km, open])
+
   if (!data) return null
-  const radius = data.settings.radiusKm
+  const radius = km ?? data.settings.radiusKm
   const q = town.trim()
   const matches = found.q === q ? found.places : []
   const searching = q.length >= 2 && found.q !== q
@@ -59,6 +74,12 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
     } catch (e) {
       setGps({ busy: false, error: (e as Error).message })
     }
+  }
+
+  function choose(t: Place) {
+    setPlace({ lat: t.lat, lon: t.lon, label: t.name, source: 'town' })
+    setTown('')
+    onClose()
   }
 
   return (
@@ -106,9 +127,13 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
             type="search"
             value={town}
             onChange={(e) => setTown(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && matches[0]) choose(matches[0])
+            }}
+            enterKeyHint="done"
             placeholder="npr. Osijek"
             autoComplete="off"
-            className="min-h-12 w-full rounded-lg border border-line bg-paper px-4 text-lg"
+            className="min-h-12 w-full rounded-lg border-2 border-ink bg-card px-4 text-lg"
           />
           {q.length === 1 && <p className="mt-2 text-sm text-ink-soft">Upišite barem dva slova.</p>}
           {q.length >= 2 && (
@@ -121,15 +146,11 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
                 <li className="p-3 text-ink-soft">Nema trgovina u mjestu tog imena. Provjerite naziv ili odaberite točku na karti.</li>
               )}
               {!searching && matches.map((t) => (
-                <li key={t.name}>
+                <li key={`${t.name} ${t.zipcode ?? ''}`}>
                   <button
                     type="button"
                     className="min-h-12 w-full px-4 text-left hover:bg-sea-wash"
-                    onClick={() => {
-                      setPlace({ lat: t.lat, lon: t.lon, label: t.name, source: 'town' })
-                      setTown('')
-                      onClose()
-                    }}
+                    onClick={() => choose(t)}
                   >
                     {t.name}
                     {t.zipcode && <span className="text-ink-soft"> ({t.zipcode})</span>}
@@ -170,7 +191,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
             step={1}
             value={radius}
             aria-valuetext={`${radius} kilometara`}
-            onChange={(e) => setRadius(Number(e.target.value))}
+            onChange={(e) => setKm(Number(e.target.value))}
             className="mt-2 h-11 w-full"
           />
           <div className="flex justify-between text-sm text-ink-soft" aria-hidden="true">

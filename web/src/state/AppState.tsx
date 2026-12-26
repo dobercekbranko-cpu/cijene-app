@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type CijeneApi, type MatchMode, type MetaResponse, type ProductKey } from '../api'
-import { addToList, removeFromList, setMatch, setQty, MAX_BASKET_ITEMS, type ListItem, type NewListItem } from '../lib/basket'
+import { addFreeItems, addToList, parseItems, putBack, removeFromList, setMatch, setQty, withinLimits, MAX_FREE_ITEMS, type ListItem, type NewListItem } from '../lib/basket'
 import { applyTheme } from '../lib/theme'
 import { clampRadius } from '../lib/geo'
 import { newId, newList, ProfileStore, type DeviceData, type PlaceSetting, type ProfileSettings, type ShoppingList } from '../storage/profileStore'
@@ -16,6 +16,12 @@ interface AppState {
   setRadius(km: number): void
   setTimeValue(eurPerHour: number): void
   addItem(item: NewListItem): string | null
+  /** Add lines in the person's own words, without a price. Returns what went wrong, or null. */
+  addFree(text: string): string | null
+  /** Put back what was removed since the list looked like this. */
+  undoRemove(before: ListItem[]): void
+  /** Remember which department products belong to. */
+  setCategories(found: Map<ProductKey, string>): void
   setItemMatch(key: ProductKey, match: MatchMode): void
   setItemQty(key: ProductKey, qty: number): void
   removeItem(key: ProductKey): void
@@ -97,9 +103,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setRadius: (km) => update((d) => ({ ...d, settings: { ...d.settings, radiusKm: clampRadius(km) } }), 'settings'),
       setTimeValue: (timeValue) => update((d) => ({ ...d, settings: { ...d.settings, timeValue } }), 'settings'),
       addItem: (item) => {
-        const items = data?.list.items ?? []
-        if (!items.some((i) => i.key === item.key) && items.length >= MAX_BASKET_ITEMS) {
-          return `Košarica može imati najviše ${MAX_BASKET_ITEMS} artikala.`
+        try {
+          addToList(data?.list.items ?? [], item)
+        } catch (e) {
+          return (e as Error).message
         }
         update((d) => {
           try {
@@ -110,6 +117,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         }, 'list')
         return null
       },
+      addFree: (text) => {
+        const parsed = parseItems(text)
+        if (!parsed.length) return 'Upišite što želite dodati.'
+        const { left } = addFreeItems(data?.list.items ?? [], parsed)
+        update((d) => ({ ...d, list: { ...d.list, items: addFreeItems(d.list.items, parsed).items, updatedAt: new Date().toISOString() } }), 'list')
+        return left ? `Na popis stane najviše ${MAX_FREE_ITEMS} dopisanih stavki, pa ih ${left} nismo dodali.` : null
+      },
+      undoRemove: (before) =>
+        update((d) => ({ ...d, list: { ...d.list, items: putBack(d.list.items, before), updatedAt: new Date().toISOString() } }), 'list'),
+      setCategories: (found) =>
+        update((d) => ({ ...d, list: { ...d.list, items: d.list.items.map((i) => (found.has(i.key) ? { ...i, category: found.get(i.key) } : i)) } }), 'list'),
       setItemMatch: (key, match) =>
         update((d) => ({ ...d, list: { ...d.list, items: setMatch(d.list.items, key, match), updatedAt: new Date().toISOString() } }), 'list'),
       setItemQty: (key, qty) =>
@@ -118,7 +136,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         update((d) => ({ ...d, list: { ...d.list, items: removeFromList(d.list.items, key), updatedAt: new Date().toISOString() } }), 'list'),
       clearList: () => update((d) => ({ ...d, list: { ...d.list, items: [], updatedAt: new Date().toISOString() } }), 'list'),
       replaceList: (items) =>
-        update((d) => ({ ...d, list: { ...d.list, items: items.slice(0, MAX_BASKET_ITEMS), updatedAt: new Date().toISOString() } }), 'list'),
+        update((d) => ({ ...d, list: { ...d.list, items: withinLimits(items), updatedAt: new Date().toISOString() } }), 'list'),
       setItemDone: (key, done) =>
         update((d) => ({ ...d, list: { ...d.list, items: d.list.items.map((i) => (i.key === key ? { ...i, done } : i)) } }), 'list'),
       resetDone: () => update((d) => ({ ...d, list: { ...d.list, items: d.list.items.map((i) => ({ ...i, done: false })) } }), 'list'),

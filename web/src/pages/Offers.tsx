@@ -9,18 +9,25 @@ import { ProductPicture } from '../components/ProductPhoto'
 import { useAddToBasket } from '../components/AddToBasket'
 import type { Offer } from '../api'
 
+/** The most offers one page brings. */
+const LIMIT = 60
+
 /** Special offers in nearby stores, biggest discount first. */
 export default function OffersPage() {
   const { api, meta } = useApp()
   const near = useNear()
   const [chain, setChain] = useState('')
   const [category, setCategory] = useState('')
-  const categories = useAsync((s) => api.categories(s), [])
+  const [tries, setTries] = useState(0)
+  const id = [near?.id, chain, category].join()
+  const categories = useAsync((s) => api.categories(s), [tries])
   const state = useAsync(
-    near ? (s) => api.offers({ ...near, limit: 60, chains: chain ? [chain] : near.chains, category: category || undefined }, s) : null,
-    [near?.id, chain, category],
+    near ? (s) => api.offers({ ...near, limit: LIMIT, chains: chain ? [chain] : near.chains, category: category || undefined }, s).then((r) => ({ ...r, of: id })) : null,
+    [id, tries],
   )
   const add = useAddToBasket()
+  // While another choice loads, the old rows stay, paler.
+  const old = state.status === 'done' && state.value.of !== id
   const list = state.status === 'done' ? state.value.offers : []
 
   return (
@@ -28,55 +35,71 @@ export default function OffersPage() {
       <div>
         <PageTitle>Akcije u blizini</PageTitle>
         <p className="mt-2 text-ink-soft">
-          Najveći popusti u krugu od {near?.radius_km} km, prema redovnoj cijeni koju je lanac objavio.
+          {near?.stores ? 'Najveći popusti u trgovinama koje ste odabrali' : `Najveći popusti u krugu od ${near?.radius_km} km`}, prema redovnoj cijeni koju je lanac objavio.
         </p>
       </div>
 
-      {meta && meta.chains.length > 1 && (
-        <label className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
+      {/* Both stand here from the start, so the offers do not jump when the names arrive. */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="min-w-0 font-semibold">
           Lanac
-          <select
-            value={chain}
-            onChange={(e) => setChain(e.target.value)}
-            className="min-h-12 grow rounded-lg border-2 border-ink bg-card px-3 font-normal"
-          >
+          <select value={chain} onChange={(e) => setChain(e.target.value)} disabled={!meta} className="mt-1 min-h-12 w-full rounded-lg border-2 border-ink bg-card px-2 font-normal">
             <option value="">Svi lanci</option>
-            {meta.chains.map((c) => (
+            {meta?.chains.map((c) => (
               <option key={c.code} value={c.code}>
                 {c.name}
               </option>
             ))}
           </select>
         </label>
-      )}
-
-      {categories.status === 'done' && categories.value.departments.length > 0 && (
-        <label className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
+        <label className="min-w-0 font-semibold">
           Vrsta
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className="min-h-12 grow rounded-lg border-2 border-ink bg-card px-3 font-normal">
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            disabled={categories.status !== 'done'}
+            className="mt-1 min-h-12 w-full rounded-lg border-2 border-ink bg-card px-2 font-normal"
+          >
             <option value="">Sve vrste</option>
-            {categories.value.departments.map((d) => (
-              <optgroup key={d.name} label={d.name}>
-                {d.categories.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
+            {categories.status === 'done' &&
+              categories.value.departments.map((d) => (
+                <optgroup key={d.name} label={d.name}>
+                  {d.categories.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
           </select>
         </label>
-      )}
+      </div>
 
-      {state.status === 'error' && <ErrorNote message={state.message} />}
+      {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Tražim akcije…" />}
       {state.status === 'done' && (
-        <section aria-labelledby="off-h">
+        <section aria-labelledby="off-h" aria-busy={old} className={old ? 'opacity-60' : ''}>
           <h2 id="off-h" className="h-part mb-2" aria-live="polite">
-            {list.length === 0 ? 'Nema akcija u ovom krugu' : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} na akciji`}
+            {list.length === 0 ? 'Nema takvih akcija' : list.length >= LIMIT ? `Prvih ${list.length} proizvoda na akciji` : `${list.length} ${plural(list.length, 'proizvod', 'proizvoda', 'proizvoda')} na akciji`}
           </h2>
-          {list.length === 0 && <p className="text-ink-soft">Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana ili odaberite sve lance.</p>}
-          <ul className="band-list">
+          {list.length === 0 && (
+            <>
+              <p className="text-ink-soft">Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana{(chain || category) && ' ili pogledajte sve akcije'}.</p>
+              {(chain || category) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChain('')
+                    setCategory('')
+                  }}
+                  className="mt-3 min-h-12 w-full rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash"
+                >
+                  Prikaži sve akcije
+                </button>
+              )}
+            </>
+          )}
+          <ul className={list.length ? 'band-list' : 'hidden'}>
             {list.map((o) => (
               <OfferRow key={o.key} o={o} onAdd={() =>
                 add.request({ key: o.key, name: o.name, size: formatSize(o.quantity, o.unit), group: o.similar_group ?? null, groupLabel: o.similar_group_label })

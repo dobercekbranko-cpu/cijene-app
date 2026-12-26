@@ -104,6 +104,15 @@ jobs:
         if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only }}
         run: python geocode_stores.py 800
 
+      - name: Opening hours from OpenStreetMap (Sundays, or while there are none)
+        # One request for all shops of Croatia, a few minutes at most. When the map service is
+        # busy the stores keep the hours they have. Never fails the job. -I: the script reads
+        # downloaded data and needs no other file of this folder.
+        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: python -I osm_shops.py --if-due
+
       - name: Match products, rebuild similar groups and look up photos
         # Only new or changed products are matched (about 30 s); names, categories, packs and groups
         # are worked out anew from all names (about 12 minutes); photos come from Open Food

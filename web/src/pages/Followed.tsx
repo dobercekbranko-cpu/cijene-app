@@ -22,10 +22,19 @@ export default function FollowedPage() {
   const keys = followed.map((f) => f.key).join(',')
   const state = useAsync(near && keys ? (s) => api.products(keys.split(','), near, s) : null, [keys, near?.id])
   const add = useAddToBasket()
-  const byKey = new Map(state.status === 'done' ? state.value.products.map((p) => [p.asked ?? p.key, p]) : [])
-  // Cheaper than when it was added comes first, then what is on offer.
-  const rank = (f: Followed) => ((change(f, byKey.get(f.key)) ?? 0) < 0 ? 0 : byKey.get(f.key)?.on_special ? 1 : 2)
-  const rows = [...followed].sort((a, b) => rank(a) - rank(b))
+  const products = new Map(state.status === 'done' ? state.value.products.map((p) => [p.asked ?? p.key, p]) : [])
+  const rows = followed.map((f) => {
+    const p = products.get(f.key)
+    return { f, p, d: change(f, p) }
+  })
+  /** How much the price moved, as a share of what it was: 1 € less means more on milk than on detergent. */
+  const share = (r: (typeof rows)[number]) => Math.abs(r.d ?? 0) / (r.f.price || 1)
+  const groups = [
+    { title: 'Pojeftinilo otkad pratite', rows: rows.filter((r) => r.d != null && r.d < 0).sort((a, b) => share(b) - share(a)) },
+    { title: 'Ista cijena', rows: rows.filter((r) => r.d === 0).sort((a, b) => Number(b.p?.on_special ?? false) - Number(a.p?.on_special ?? false)) },
+    { title: 'Poskupjelo otkad pratite', rows: rows.filter((r) => r.d != null && r.d > 0).sort((a, b) => share(a) - share(b)) },
+    { title: 'Bez usporedbe', rows: rows.filter((r) => r.d == null) },
+  ].filter((g) => g.rows.length)
 
   return (
     <div className="flex flex-col gap-4">
@@ -40,51 +49,69 @@ export default function FollowedPage() {
         </div>
       ) : (
         <>
-          <p className="text-ink-soft">Najbolje cijene u blizini danas. Pojeftinjeli proizvodi su prvi.</p>
+          <p className="text-ink-soft">Najbolje cijene u blizini, uspoređene s danom kad ste počeli pratiti. Najveće pojeftinjenje je prvo.</p>
           {state.status === 'error' && <ErrorNote message={state.message} />}
           {state.status === 'loading' && <Spinner label="Provjeravam cijene…" />}
           {state.status === 'done' && (
-            <ul className="band-list">
-              {rows.map((f) => {
-                const p = byKey.get(f.key)
-                const d = change(f, p)
-                const stop = (
-                  <button type="button" onClick={() => toggleFollow(f)} className="min-h-11 px-4 text-left text-sm font-semibold text-sea underline underline-offset-4">
-                    Prestani pratiti<span className="sr-only">: {f.name}</span>
-                  </button>
-                )
-                if (!p)
-                  return (
-                    <li key={f.key} className="on-shelf flex flex-col pt-3">
-                      <span className="px-4 font-semibold">{f.name}</span>
-                      <span className="px-4 text-sm text-ink-soft">Više nije u cjenicima.</span>
-                      {stop}
-                    </li>
-                  )
-                return (
-                  <li key={f.key} className="contents">
-                    <ul className="contents">
-                      <ProductRow
-                        p={p}
-                        onAdd={add.request}
-                        note={
-                          d != null && d !== 0 ? (
-                            <span className={`mt-1 text-sm font-semibold ${d < 0 ? 'text-ok' : 'text-miss'}`}>
-                              {formatEur(Math.abs(d))} {d < 0 ? 'jeftinije' : 'skuplje'} nego {formatDateLong(f.addedAt.slice(0, 10))}
-                            </span>
-                          ) : undefined
-                        }
-                      />
-                    </ul>
-                    <div className="border-b border-line">{stop}</div>
-                  </li>
-                )
-              })}
-            </ul>
+            <>
+              {groups[0]?.rows[0].d != null && groups[0].rows[0].d >= 0 && <p className="font-semibold">Još ništa nije pojeftinilo otkad pratite.</p>}
+              {groups.map((g, n) => (
+                <section key={g.title} aria-labelledby={`pr-${n}`}>
+                  <h2 id={`pr-${n}`} className="h-part mb-2">
+                    {g.title} <span className="num text-ink-soft">({g.rows.length})</span>
+                  </h2>
+                  <ul className="band-list">
+                    {g.rows.map(({ f, p, d }) => (
+                      <li key={f.key} className="contents">
+                        {p ? (
+                          <ul className="contents">
+                            <ProductRow p={p} onAdd={add.request} note={<Since f={f} d={d} />} />
+                          </ul>
+                        ) : (
+                          <div className="on-shelf flex flex-col pt-3">
+                            <span className="px-4 font-semibold">{f.name}</span>
+                            <span className="px-4 text-sm text-ink-soft">Više nije u cjenicima.</span>
+                          </div>
+                        )}
+                        <div className="border-b border-line">
+                          <button type="button" onClick={() => toggleFollow(f)} className="min-h-11 px-4 text-left text-sm font-semibold text-sea underline underline-offset-4">
+                            Prestani pratiti<span className="sr-only">: {f.name}</span>
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </>
           )}
           {add.dialog}
         </>
       )}
     </div>
+  )
+}
+
+/** What the price did since the person began to follow it, and from which price and day. */
+function Since({ f, d }: { f: Followed; d: number | null }) {
+  const day = formatDateLong(f.addedAt.slice(0, 10))
+  if (!d || f.price == null)
+    return (
+      <span className="mt-1 text-sm text-ink-soft">
+        Pratite od {day}
+        {f.price != null && d == null && <>, tada {formatEur(f.price)}</>}
+      </span>
+    )
+  const percent = Math.round((Math.abs(d) / f.price) * 100)
+  return (
+    <span className="mt-1 text-sm leading-snug">
+      <span className={`num font-bold ${d < 0 ? 'text-ok' : 'text-miss'}`}>
+        {formatEur(Math.abs(d))} {d < 0 ? 'jeftinije' : 'skuplje'}
+        {percent > 0 && <> ({percent} %)</>}
+      </span>
+      <span className="block text-ink-soft">
+        Bilo <span className="num">{formatEur(f.price)}</span> kad ste počeli pratiti, {day}
+      </span>
+    </span>
   )
 }

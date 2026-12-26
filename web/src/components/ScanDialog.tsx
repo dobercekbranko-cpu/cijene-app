@@ -83,7 +83,7 @@ export function ScanDialog({ open, onClose, onCode, card = false }: { open: bool
     >
       <div className="flex flex-col gap-4 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <h2 id="scan-h" className="h-part !text-[2.1rem]">
-          Skeniraj barkod
+          {card ? 'Skeniraj karticu' : 'Skeniraj barkod'}
         </h2>
         {(state === 'starting' || state === 'looking') && (
           <video ref={video} muted playsInline aria-hidden="true" className="aspect-4/3 w-full rounded-lg bg-ink object-cover" />
@@ -91,7 +91,7 @@ export function ScanDialog({ open, onClose, onCode, card = false }: { open: bool
         <p role="status" className={state === 'refused' || state === 'failed' ? 'text-miss' : 'text-ink-soft'}>
           {state === 'starting' && 'Uključujem kameru…'}
           {state === 'looking' &&
-            `Kamera je uključena. Držite ${card ? 'karticu' : 'proizvod'} dvadesetak centimetara od telefona i polako ga okrećite dok telefon ne zavibrira.`}
+            `Kamera je uključena. Držite ${card ? 'karticu' : 'proizvod'} dvadesetak centimetara od telefona i polako ${card ? 'je' : 'ga'} okrećite dok telefon ne zavibrira.`}
           {state === 'refused' && 'Pristup kameri je odbijen. Dopustite ga u postavkama preglednika ili upišite broj ispod barkoda.'}
           {state === 'failed' && 'Kamera se ne može uključiti. Upišite broj ispod barkoda.'}
         </p>

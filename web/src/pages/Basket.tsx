@@ -1,9 +1,11 @@
+import { HoursCredit, OpenHours } from '../components/OpenHours'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
-import { summarize, itemCount, type ListItem } from '../lib/basket'
+import { isFree, itemCount, summarize, type ListItem } from '../lib/basket'
 import { distanceFromYou, formatEur, formatSize, plural, sizeNote } from '../lib/format'
+import { AddFree } from '../components/AddFree'
 import { ListSwitcher } from '../components/ListSwitcher'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { SplitCard } from '../components/SplitCard'
@@ -16,8 +18,28 @@ import { directionsUrl } from '../lib/directions'
 import type { StoreBasket } from '../api'
 
 export default function BasketPage() {
-  const { data, setItemQty, clearList } = useApp()
+  const { data, setItemQty, clearList, undoRemove } = useApp()
   const items = data?.list.items ?? []
+  const priced = items.filter((i) => !isFree(i))
+  const free = items.filter(isFree)
+  // The last removal, until the next one: the list as it was, and what went (null = everything).
+  const [removed, setRemoved] = useState<{ list: string; before: ListItem[]; item: ListItem | null } | null>(null)
+  const undo = removed && removed.list === data?.list.id && !(removed.item ? items.some((i) => i.key === removed.item!.key) : items.length) ? removed : null
+
+  function change(item: ListItem, qty: number) {
+    if (qty <= 0) setRemoved({ list: data!.list.id, before: items, item })
+    setItemQty(item.key, qty)
+  }
+  const undoRow = undo && <Undo what={undo.item?.name ?? null} onUndo={() => (undoRemove(undo.before), setRemoved(null))} />
+
+  /** The rows of one part, with the way back where the removed row was. */
+  function rows(part: ListItem[], ofPart: (i: ListItem) => boolean) {
+    const list = part.map((i) => <Row key={i.key} item={i} onQty={(n) => change(i, n)} />)
+    if (undo?.item && ofPart(undo.item)) list.splice(undo.before.filter(ofPart).findIndex((i) => i.key === undo.item!.key), 0, <li key={`undo ${undo.item.key}`}>{undoRow}</li>)
+    return list
+  }
+  const pricedRows = rows(priced, (i) => !isFree(i))
+  const freeRows = rows(free, isFree)
 
   return (
     <div className="flex flex-col gap-5">
@@ -27,46 +49,83 @@ export default function BasketPage() {
         <ListSwitcher />
       </div>
 
-      {items.length === 0 ? (
+      {items.length === 0 && (
         <div className="band">
           <p className="h-part">Košarica je prazna</p>
+          {undoRow}
           <p className="mt-1 text-ink-soft">Dodajte proizvode koje kupujete, a mi ćemo izračunati gdje je cijela košarica najjeftinija.</p>
           <Link to="/" className="mt-4 flex min-h-13 items-center justify-center rounded-lg bg-sea px-5 text-lg font-bold text-white hover:bg-sea-dark">
             Potraži proizvode
           </Link>
         </div>
-      ) : (
+      )}
+      {items.length > 0 && pricedRows.length > 0 && (
+        <section aria-labelledby="items-h">
+          <div className="mb-2 flex items-baseline justify-between">
+            <h2 id="items-h" className="h-part">
+              {priced.length} {plural(priced.length, 'proizvod', 'proizvoda', 'proizvoda')}, {itemCount(priced)} kom.
+            </h2>
+            <ClearButton onClear={() => (setRemoved({ list: data!.list.id, before: items, item: null }), clearList())} />
+          </div>
+          <ul className="band-list divide-y divide-line">{pricedRows}</ul>
+        </section>
+      )}
+      <section aria-labelledby="free-h">
+        <div className="flex items-baseline justify-between">
+          <h2 id="free-h" className="h-part">
+            {free.length ? 'Dopisano, bez cijene' : 'Dopišite na popis'}
+          </h2>
+          {items.length > 0 && pricedRows.length === 0 && <ClearButton onClear={() => (setRemoved({ list: data!.list.id, before: items, item: null }), clearList())} />}
+        </div>
+        <p className="mb-2 mt-1 text-sm text-ink-soft">
+          {free.length ? 'Ove stavke ne ulaze u zbroj košarice.' : 'Za stvari bez određenog proizvoda. Ne ulaze u zbroj košarice.'}
+        </p>
+        {items.length > 0 && freeRows.length > 0 && <ul className="band-list mb-3 divide-y divide-line">{freeRows}</ul>}
+        <AddFree />
+      </section>
+      {items.length > 0 && (
         <>
-          <section aria-labelledby="items-h">
-            <div className="mb-2 flex items-baseline justify-between">
-              <h2 id="items-h" className="h-part">
-                {items.length} {plural(items.length, 'proizvod', 'proizvoda', 'proizvoda')}, {itemCount(items)} kom.
-              </h2>
-              <ClearButton onClear={clearList} />
-            </div>
-            <ul className="band-list divide-y divide-line">
-              {items.map((i) => (
-                <li key={i.key} className="px-4 py-2.5">
-                  <div className="flex items-center gap-3">
-                    <Link to={`/proizvod/${encodeURIComponent(i.key)}`} className="min-w-0 flex-1 py-1 font-medium leading-snug hover:text-sea">
-                      {i.name}
-                      <span className="font-normal text-ink-soft">{sizeNote(i.name, i.size)}</span>
-                      {i.match === 'similar' && <span className="block text-sm font-normal text-sea">ili sličan</span>}
-                    </Link>
-                    <Stepper value={i.qty} onChange={(n) => setItemQty(i.key, n)} label={i.name} />
-                  </div>
-                  <MatchSwitch item={i} />
-                </li>
-              ))}
-            </ul>
-          </section>
           <Link to="/u-trgovini" className="flex min-h-13 items-center justify-center rounded-lg bg-sea px-5 text-lg font-bold text-white hover:bg-sea-dark">
             Krećem u kupnju
           </Link>
-          <Comparison items={items} />
-          <ShareButton items={items} />
+          {priced.length > 0 ? <Comparison items={priced} freeCount={free.length} /> : <p className="band">Dodajte barem jedan proizvod s cijenom i usporedit ćemo trgovine.</p>}
+          <ShareButton items={items} name={data!.lists.length > 1 ? data!.list.name : ''} />
         </>
       )}
+    </div>
+  )
+}
+
+function Row({ item: i, onQty }: { item: ListItem; onQty: (n: number) => void }) {
+  return (
+    <li className="px-4 py-2.5">
+      <div className="flex items-center gap-3">
+        {isFree(i) ? (
+          <span className="min-w-0 flex-1 break-words py-1 font-medium leading-snug">{i.name}</span>
+        ) : (
+          <Link to={`/proizvod/${encodeURIComponent(i.key)}`} className="min-w-0 flex-1 py-1 font-medium leading-snug hover:text-sea">
+            {i.name}
+            <span className="font-normal text-ink-soft">{sizeNote(i.name, i.size)}</span>
+            {i.match === 'similar' && <span className="block text-sm font-normal text-sea">ili sličan</span>}
+          </Link>
+        )}
+        <Stepper value={i.qty} onChange={onQty} label={i.name} />
+      </div>
+      <MatchSwitch item={i} />
+    </li>
+  )
+}
+
+/** Says what was removed and brings it back. Takes the focus, since the button that was pressed is gone. */
+function Undo({ what, onUndo }: { what: string | null; onUndo: () => void }) {
+  return (
+    <div className="flex min-h-14 items-center gap-3 bg-sea-wash px-4 py-1.5">
+      <p role="status" className="min-w-0 flex-1 break-words leading-snug">
+        {what ? `Uklonjeno: ${what}` : 'Popis je ispražnjen.'}
+      </p>
+      <button type="button" autoFocus onClick={onUndo} aria-label={what ? `Vrati na popis: ${what}` : 'Vrati sve na popis'} className="min-h-11 shrink-0 px-2 font-semibold text-sea underline underline-offset-4">
+        Vrati
+      </button>
     </div>
   )
 }
@@ -91,7 +150,8 @@ function ClearButton({ onClear }: { onClear: () => void }) {
   )
 }
 
-function Comparison({ items }: { items: ListItem[] }) {
+/** items = only products; freeCount = how many lines without a price stay out of the total. */
+function Comparison({ items, freeCount }: { items: ListItem[]; freeCount: number }) {
   const { api } = useApp()
   const near = useNear()
   // Recalculate shortly after the list stops changing.
@@ -157,6 +217,8 @@ function Comparison({ items }: { items: ListItem[] }) {
                 {distanceFromYou(cheapestComplete.store.distance_km, cheapestComplete.store.location_precision)}.{' '}
                 <PublishedOn start date={cheapestComplete.store.price_date} />
               </span>
+              <OpenHours hours={cheapestComplete.store.hours} week />
+              {cheapestComplete.store.hours && <HoursCredit />}
               <a href={directionsUrl(cheapestComplete.store)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
                 Upute do trgovine<span className="sr-only"> (otvara Google karte)</span>
               </a>
@@ -177,6 +239,11 @@ function Comparison({ items }: { items: ListItem[] }) {
               )}
             </p>
           </div>
+          {freeCount > 0 && (
+            <p className="px-4 pb-4 text-sm text-ink-soft">
+              Zbroj je bez {freeCount} {plural(freeCount, 'dopisane stavke', 'dopisane stavke', 'dopisanih stavki')}, jer za njih nemamo cijene.
+            </p>
+          )}
           <div className="px-4 pb-4 empty:hidden">
             <Substitutes b={cheapestComplete} names={names} />
           </div>

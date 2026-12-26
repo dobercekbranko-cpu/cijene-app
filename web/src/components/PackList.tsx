@@ -11,6 +11,21 @@ export function perPiece(price: number | null, pieces: number | null | undefined
   return price != null && pieces && pieces > 1 ? `${formatEur(Math.round((price / pieces) * 100) / 100)} po komadu` : null
 }
 
+/** The pack that is clearly cheaper than this product for the same amount (3 % or more), and why in words. */
+export function betterPack(product: Product, best: StorePrice, packs: ProductAtBest[]): { pack: ProductAtBest; text: string } | null {
+  if (best.unit_price == null) return null
+  const same = packs.filter((p) => p.unit_price != null && p.min_price != null && p.unit_price_per === best.unit_price_per)
+  if (!same.length) return null
+  const pack = same.reduce((a, b) => (b.unit_price! < a.unit_price! ? b : a))
+  if (pack.unit_price! > best.unit_price * 0.97) return null
+  const where = pack.store ? `, ${pack.store.chain_name}` : ''
+  const piece = perPiece(pack.min_price, pack.pack_count)
+  const text = piece && !product.pack_count
+    ? `${piece} umjesto ${formatEur(best.effective_price)}${where}`
+    : `${formatEur(pack.unit_price!)} ${unitPerLabel(pack.unit_price_per, pack.unit)} umjesto ${formatEur(best.unit_price)}${where}`
+  return { pack, text }
+}
+
 interface Row {
   key: string
   label: string
@@ -71,7 +86,7 @@ export function PackList({ product, best, packs }: { product: Product; best: Sto
                 </span>
                 <span className="mt-0.5 block text-sm text-ink-soft">
                   {r.p.pack_count ? `${r.p.pack_count} kom u pakiranju. ` : ''}
-                  {r.where ?? (r.p.price_elsewhere != null ? `Nema u blizini; drugdje od ${formatEur(r.p.price_elsewhere)}` : 'Nema u blizini')}
+                  {r.where ?? (r.p.price_elsewhere != null ? `Nema u blizini, drugdje od ${formatEur(r.p.price_elsewhere)}` : 'Nema u blizini')}
                 </span>
                 {r === cheapest && saves > 0 && <span className="mt-1 inline-block rounded bg-tag px-1.5 text-sm font-bold text-tag-ink">najpovoljnije</span>}
               </span>
