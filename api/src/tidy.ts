@@ -70,14 +70,20 @@ export function tidyName(name: string | null, brand?: string | null): string | n
   return s;
 }
 
+// What some chains write in the brand field instead of a brand.
+const NOT_BRANDS = new Set(["skladiste", "povrce", "voce", "voce i povrce", "dobavljac", "ostalo", "razno", "nepoznato", "bez branda", "bez brenda", "no brand", "nema"]);
+
 /** "DUKAT" → "Dukat"; short names ("KTC", "AIA") stay as they are. */
 export function tidyBrand(brand: string | null): string | null {
   if (!brand) return null;
   // Stray marks around it go too: "`Z bregov", "'Kraš", "Podravka *".
   const s = brand.replace(/\s+/g, " ").replace(/^[^\p{L}\d]+|[^\p{L}\d.!)®™&+]+$/gu, "");
   if (!/\p{L}{2}|\p{L}.*\d|\d.*\p{L}/u.test(s)) return null; // "#", "-", "0"
-  if (!shouting(s)) return s;
-  return s.replace(/\p{L}+/gu, (w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()));
+  if (NOT_BRANDS.has(fold(s))) return null;
+  // The company form is judged on its own: "LUNETA d.o.o." is written in capitals too.
+  const [, own = s, form = ""] = s.match(/^(.*?)([\s,]+(?:j\.? ?)?d\.? ?(?:o\.? ?o|d)\b\.?)$/iu) ?? [];
+  if (!shouting(own)) return s;
+  return own.replace(/\p{L}+/gu, (w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase())) + form;
 }
 
 const SMALL_WORDS = new Set(["i", "u", "na", "bb", "od", "do", "kod", "za"]);

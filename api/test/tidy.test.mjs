@@ -46,6 +46,10 @@ test("brands and places", () => {
   assert.equal(tidyBrand("`Z bregov"), "Z bregov");
   assert.equal(tidyBrand("Dr. Oetker"), "Dr. Oetker");
   assert.equal(tidyBrand("Kandit d.d."), "Kandit d.d.");
+  assert.equal(tidyBrand("LUNETA d.o.o."), "Luneta d.o.o.");
+  assert.equal(tidyBrand("ŽITO D.D."), "Žito D.D.");
+  assert.equal(tidyBrand("Skladište"), null);
+  assert.equal(tidyBrand("Povrće"), null);
   assert.equal(tidyBrand(" "), null);
   assert.equal(tidyBrand("#"), null);
   assert.equal(tidyBrand("7UP"), "7UP");
