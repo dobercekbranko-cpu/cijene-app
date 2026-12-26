@@ -98,7 +98,7 @@ export async function alertsAllowed(): Promise<boolean> {
 
 /** A tap on the phone's notification opens the followed products. */
 export async function listenForAlertTap(open: (route: string) => void) {
-  if (isNative) await (await native()).it.addListener('open', (e) => open(e.route))
+  if (isNative) await (await native()).it.addListener('open', (e) => e.route.startsWith('/') && open(e.route))
 }
 
 /** What the person saw in the app after the last check wins; otherwise the check's own prices stay. */

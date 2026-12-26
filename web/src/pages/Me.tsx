@@ -102,6 +102,7 @@ export default function Me() {
             </tbody>
           </table>
         )}
+        <p className="mt-3">Lokacija, popisi i sve ostalo što upišete ostaje na ovom uređaju. Poslužitelj dobiva samo pitanje, npr. koje su cijene u krugu od 3 km od odabranog mjesta, bez imena i bez prijave.</p>
         <p className="mt-3 font-semibold">Podaci: Cijene.dev</p>
         <p className="mt-1 text-sm text-ink-soft">Nema plaćenih oglasa ni sponzoriranih mjesta. Ako ih ikad bude, bit će jasno označeni.</p>
       </section>
@@ -327,6 +328,7 @@ function Menu() {
         <Item to="/tjedni-plan" title="Tjedni plan" about="Jelo za svaki dan, jedan popis" />
         <Item to="/kartice" title="Kartice vjernosti" about={n(s.cards) ? `${n(s.cards)} spremljeno` : 'Barkod za blagajnu na mobitelu'} />
         <Item to="/potrosnja" title="Potrošnja" about="Kupnje i mjesečni plan" />
+        <Item to="/letci" title="Letci i gorivo" about="Službene stranice lanaca i cijene goriva" />
       </ul>
     </nav>
   )

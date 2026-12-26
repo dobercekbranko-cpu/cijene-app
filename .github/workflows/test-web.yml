@@ -28,6 +28,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: npm test
+      - name: The Android app's price rule, on the same rows
+        run: |
+          javac -d /tmp/rule android-java/hr/cijene/app/PriceNews.java android-java-test/PriceNewsTest.java
+          java -cp /tmp/rule hr.cijene.app.PriceNewsTest src/lib/priceNews.cases.txt
       - name: Type check and build (sample data)
         run: npm run build
       - name: Keep the built app for download

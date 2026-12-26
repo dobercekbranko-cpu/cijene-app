@@ -17,6 +17,12 @@ async function run(width, prefix) {
     console.log(`::error::${prefix}: ${e.message}`)
   })
   const look = async (name, full = true) => {
+    // What a screen reader says on this screen, in its order; read by a person.
+    if (process.env.WORDS_IN_LOG && prefix === 'telefon') {
+      const open = page.locator('dialog[open]')
+      const words = await ((await open.count()) ? open.first() : page.locator('body')).ariaSnapshot()
+      console.log(words.split('\n').map((l) => `words ${name} ${l}`).join('\n'))
+    }
     await page.waitForTimeout(500)
     await page.screenshot({ path: `${out}/${prefix}-${name}.png`, fullPage: full })
     if (process.env.PICTURES_IN_LOG) {
@@ -92,7 +98,30 @@ async function run(width, prefix) {
   await page.getByRole('button', { name: /Najbli/ }).first().click().catch(() => console.log('no closest shop button'))
   await look('11-najblizi')
   await go('/pracenje')
+  await page.getByRole('button', { name: /^Željena cijena/ }).first().waitFor()
   await look('12-pracenje')
+  await page.getByRole('button', { name: /^Željena cijena/ }).first().click()
+  await look('12a-zeljena-cijena')
+  await go('/letci')
+  await look('12b-letci')
+  // As if the followed product had cost more when it was last seen.
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const open = indexedDB.open('cijene')
+        open.onsuccess = () => {
+          const t = open.result.transaction('settings', 'readwrite').objectStore('settings')
+          t.getAll().onsuccess = (e) => {
+            for (const s of e.target.result) t.put({ ...s, followed: s.followed?.map((f) => ({ ...f, seen: 99 })) })
+            t.transaction.oncomplete = () => (open.result.close(), done())
+          }
+        }
+      }),
+  )
+  await page.goto('about:blank')
+  await go('/')
+  await page.getByRole('heading', { name: 'Pojeftinilo je što pratite' }).waitFor()
+  await look('12c-pojeftinilo')
   await go('/moje-trgovine')
   await look('13-moje-trgovine')
   await go('/kartice')

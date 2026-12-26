@@ -9,7 +9,10 @@ on:
         description: "Also write the pictures into the log, as text"
         type: boolean
         default: false
-
+      words_in_log:
+        description: "Also write what a screen reader says on each screen"
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -38,6 +41,7 @@ jobs:
       - name: Open every screen
         env:
           PICTURES_IN_LOG: ${{ inputs.pictures_in_log && '1' || '' }}
+          WORDS_IN_LOG: ${{ inputs.words_in_log && '1' || '' }}
         run: |
           npx vite preview --port 4173 --strictPort &
           sleep 3
