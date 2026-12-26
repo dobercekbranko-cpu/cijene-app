@@ -493,14 +493,35 @@ def inspect(zip_path):
 
 # ---------------------------------------------------------------- database
 
-def init_db(db_url):
+def init_db(db_url, again=False, tries=20):
+    """Create or update the tables. Changing a table locks out everyone who reads it, so this is
+    skipped when nothing in the table definitions changed since last time, never waits longer than
+    3 seconds for a lock (readers would queue behind it), and tries again when a reader is in the way."""
     import psycopg
 
     schema = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
-    with open(schema, encoding="utf-8") as f, psycopg.connect(db_url, prepare_threshold=None) as conn:
-        conn.execute(f.read())
-        health_report.ensure_tables(conn)
-    print("tables ready")
+    with open(schema, encoding="utf-8") as f:
+        sql = f.read()
+    mark = hashlib.sha256((sql + health_report.TABLES_SQL).encode()).hexdigest()
+    for left in range(tries - 1, -1, -1):
+        try:
+            with psycopg.connect(db_url, prepare_threshold=None) as conn:
+                known = conn.execute("SELECT to_regclass('schema_mark') IS NOT NULL").fetchone()[0]
+                if known and not again and conn.execute("SELECT mark FROM schema_mark").fetchone() == (mark,):
+                    print("tables ready (nothing changed)")
+                    return
+                conn.execute("SET LOCAL lock_timeout = '3s'")
+                conn.execute(sql)
+                health_report.ensure_tables(conn)
+                conn.execute("CREATE TABLE IF NOT EXISTS schema_mark (one boolean PRIMARY KEY DEFAULT true CHECK (one), mark text NOT NULL)")
+                conn.execute("INSERT INTO schema_mark (mark) VALUES (%s) ON CONFLICT (one) DO UPDATE SET mark = EXCLUDED.mark", (mark,))
+            print("tables ready")
+            return
+        except (psycopg.errors.LockNotAvailable, psycopg.errors.DeadlockDetected) as e:
+            if not left:
+                raise
+            print(f"someone is reading the tables ({type(e).__name__}), trying again in 5 seconds")
+            time.sleep(5)
 
 
 LIST_URL = "https://api.cijene.dev/v0/list"
@@ -1134,6 +1155,7 @@ def main():
                     help="take chains missing from the archive from up to this many earlier archives")
     ap.add_argument("--list-url", default=LIST_URL, help="list of archives (for --fallback-days and catch-up)")
     ap.add_argument("--url-template", default=URL_TEMPLATE, help="catch-up: links, if the list cannot be read")
+    ap.add_argument("--again", action="store_true", help="init: go through the table definitions even if nothing changed")
     ap.add_argument("--max-minutes", type=float, help="catch-up: start no new day after this long")
     a = ap.parse_args()
     if a.command in ("inspect", "groups"):
@@ -1145,7 +1167,7 @@ def main():
     if not a.db:
         sys.exit("Give --db or set DATABASE_URL")
     if a.command == "init":
-        return init_db(a.db)
+        return init_db(a.db, a.again)
     if a.command == "catch-up":
         yesterday = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)
         return finish(catch_up(a.date or yesterday.isoformat(), a.db, split_list(a.cities),

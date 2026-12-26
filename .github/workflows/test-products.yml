@@ -62,7 +62,7 @@ jobs:
 
       - name: Create tables (twice, to prove it is safe to repeat) and load day 1
         run: |
-          python import_cijene.py init && python import_cijene.py init
+          python import_cijene.py init && python import_cijene.py init --again
           python import_cijene.py load "$D1.zip" --chains "$CHAINS"
           psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS before_products"
 

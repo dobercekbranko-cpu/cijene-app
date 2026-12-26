@@ -89,7 +89,7 @@ jobs:
           ls -l *.zip
 
       - name: Create tables (twice, to prove it is safe to repeat)
-        run: python import_cijene.py init && python import_cijene.py init
+        run: python import_cijene.py init && python import_cijene.py init --again
 
       - name: Day 1 without Kaufland (fallback to an earlier archive)
         run: |
