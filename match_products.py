@@ -954,9 +954,11 @@ def catalog_offline(d, n):
     print("== categories: products (sold by 3+ chains), samples")
     for _, _, code, name in catalog.CATEGORIES:
         ks = [k for k in wide if cats[k] == code]
-        print(f"{name}: {count[code]:,} ({wcount[code]:,}): " + " ; ".join(reps[k].name for k in random.sample(ks, min(14, len(ks)))))
+        print(f"{name}: {count[code]:,} ({wcount[code]:,}): " + " ; ".join(reps[k].name for k in random.sample(ks, min(max(14, n // 2), len(ks)))))
     none = sorted((k for k in wide if not cats[k]), key=lambda k: (-len(chains_of[k]), k))
-    print("== no category, sold most widely: " + " ; ".join(reps[k].name for k in none[:250]))
+    print("== no category, sold most widely: " + " ; ".join(reps[k].name for k in none[:max(250, 40 * n)]))
+    lost = Counter(w for k in reps if not cats[k] for w in set(re.findall(r"[a-z]{3,}", fold(reps[k].name))))
+    print("== words of all products without a category: " + ", ".join(f"{w} {c}" for w, c in lost.most_common(20 * n)))
     print("== names chosen")
     for k in random.sample(wide, min(40, len(wide))):
         others = sorted({it.name for it in items_of[k]} - {reps[k].name})
