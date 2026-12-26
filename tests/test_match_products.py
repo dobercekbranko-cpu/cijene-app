@@ -35,7 +35,7 @@ class NewChains(unittest.TestCase):
 class SimilarGroups(unittest.TestCase):
     """Pairs found wrong (or missed) when 60 similar groups were checked by hand."""
 
-    def groups(self, *items, price=None):
+    def groups(self, *items, price=None, chains=None):
         """Group items the way the daily job does. price: {n: price per unit}; default all equal."""
         items = [item(n=n, **i) for n, i in enumerate(items)]
         # Words count only when two chains use them, so give every word a second chain,
@@ -44,7 +44,7 @@ class SimilarGroups(unittest.TestCase):
         other = [m.Item(1000 + i.id, "lidl", None, " ".join(w for w in i.name.split() if not w.isupper()),
                         "", "", "kom", "1") for i in items]
         g, proposals, _ = m.build_similar(
-            reps, m.SimilarVocab(items + other), chains_of={i.id: {i.chain} for i in items},
+            reps, m.SimilarVocab(items + other), chains_of={i.id: (chains or {}).get(i.id) or {i.chain} for i in items},
             unit_price=price or {i.id: 1.0 for i in items})
         return g
 
@@ -52,6 +52,14 @@ class SimilarGroups(unittest.TestCase):
         g = self.groups({"chain": "spar", "name": a, "brand": brand_a, **kw},
                         {"chain": "konzum", "name": b, "brand": brand_b, **kw}, price=price)
         return 0 in g and g.get(0) == g.get(1)
+
+    def test_bare_names_among_many_longer_ones(self):
+        many = [{"chain": "tommy", "name": f"krumpir {chr(97 + i // 26)}{chr(97 + i % 26)}orta", "unit": "kg", "qty": ""} for i in range(100)]
+        bare = [{"chain": c, "name": n, "unit": "kg", "qty": ""} for c, n in (("ktc", "Krumpir"), ("lidl", "krumpir rinf"))]
+        g = self.groups(*many, *bare, chains={i: {"spar", "konzum"} for i in range(100)},
+                        price={i: 5.0 if i < 100 else 1.0 for i in range(102)})
+        self.assertIn(100, g)
+        self.assertEqual(g[100], g.get(101))
 
     def test_bulb_types(self):
         self.assertFalse(self.together("Auto žarulja H7 2 kom", "Auto žarulja H4 2 kom"))

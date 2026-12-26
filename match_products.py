@@ -549,7 +549,7 @@ FILLER = {"razred", "klasa", "kl", "pak", "pakirano", "pakiranje", "vak", "vakuu
           "svj", "svjez", "svjeze", "svjeza", "svjezi", "svjezih", "rezani", "narezani", "rez",
           "kom", "kos", "pcs", "uzgoj", "podni", "podnog", "nmnp", "sb", "xxl", "xl", "maxi",
           "family", "obiteljsko", "obiteljski", "akcija", "novo", "new", "gratis", "pec", "pecen",
-          "raz", "oc", "tip", "pakirani", "pakirana", "hdpe", "esl", "cepom", "pvc", "ugost", "snizenje", "rinfuza", "rinfuzi", "rinfuzno", "rinf", "rfuz"}
+          "raz", "oc", "tip", "pakirani", "pakirana", "hdpe", "esl", "cepom", "pvc", "ugost", "snizenje", "rinfuza", "rinfuzi", "rinfuzno", "rinf", "rfuz", "kg"}
 # Variant markers: two products are similar only if they have the same variant markers.
 VARIANT_WORDS = {
     "bio": {"bio", "eko", "organic", "organski", "ekoloski", "ekoloska", "naturpur", "kbio", "biozone"},
@@ -787,7 +787,9 @@ def build_similar(reps, vocab, rejected=frozenset(), accepted=None, chains_of=No
             for s in seeds_by_word.get(t[:4], ()):
                 cand[s] += 1
         best = (0.0, None, None)
-        for s, _ in sorted(cand.items(), key=lambda x: (-x[1], rank[x[0]]))[:60]:
+        # Names as long as this one first: a bare "KRUMPIR" shares its one word with hundreds of
+        # fries, and the other chains' bare "KRUMPIR" must still be among the 60 looked at.
+        for s, _ in sorted(cand.items(), key=lambda x: (-x[1], abs(len(feats[x[0]][0]) - len(fk[0])), rank[x[0]]))[:60]:
             if (k, s) in rejected or (cats.get(k) and cats.get(s) and cats[k] != cats[s]):
                 continue
             sc, dec = similar_score(fk, feats[s], it, reps[s])
