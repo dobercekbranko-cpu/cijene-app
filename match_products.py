@@ -955,6 +955,10 @@ def catalog_offline(d, n):
     for _, _, code, name in catalog.CATEGORIES:
         ks = [k for k in wide if cats[k] == code]
         print(f"{name}: {count[code]:,} ({wcount[code]:,}): " + " ; ".join(reps[k].name for k in random.sample(ks, min(max(14, n // 2), len(ks)))))
+    print("== what a shopper sees first in each category")
+    for _, _, code, name in catalog.CATEGORIES:
+        ks = sorted((k for k in wide if cats[k] == code), key=lambda k: (-len(chains_of[k]), k))
+        print(f"first in {name}: " + " ; ".join(reps[k].name for k in ks[:90]))
     none = sorted((k for k in wide if not cats[k]), key=lambda k: (-len(chains_of[k]), k))
     print("== no category, sold most widely: " + " ; ".join(reps[k].name for k in none[:max(250, 40 * n)]))
     lost = Counter(w for k in reps if not cats[k] for w in set(re.findall(r"[a-z]{3,}", fold(reps[k].name))))

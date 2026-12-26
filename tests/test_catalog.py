@@ -41,7 +41,9 @@ class Categories(unittest.TestCase):
                 ("Ulje za dvotaktne motore 100mL", "alat"), ("Brašno graham 1 kg", "brasno"), ("Štapići raka 250 g", "riba"), ("Servis za jelo 18 kom", "kuhinja"),
                 ("Kuglice bijele tirkiz 12/1", "igracke"), ("Lučice u vinskom octu 300g", "konzerve"), ("Špinat briketi 450g", "smrznuto-povrce"),
                 ("Hamburger rolani vac 1/2", "salame"), ("Kocke za potpalu 48/1", "alat"), ("Karte Uno Flex", "igracke"), ("Đurđica 40cm bijela", "vrt"),
-                ("Svinjska lopatica", "meso"), ("Set svrdla za drvo", "alat"), ("Pasta Zara 500g", "tjestenina"), ("Tube i krakovi 400 g", "riba"), ("WC Net kruti ulošci lime 4x34 g", "ciscenje"), ("Marlenka kuglice 235G", "peciva"), ("Rose 0,75 l", "vino"), ("Tuš crijevo 150cm", "alat"), ("Rajčica pasirana 500g", "umaci")):
+                ("Svinjska lopatica", "meso"), ("Set svrdla za drvo", "alat"), ("Pasta Zara 500g", "tjestenina"), ("Tube i krakovi 400 g", "riba"), ("WC Net kruti ulošci lime 4x34 g", "ciscenje"), ("Marlenka kuglice 235G", "peciva"), ("Rose 0,75 l", "vino"), ("Tuš crijevo 150cm", "alat"), ("Rajčica pasirana 500g", "umaci"),
+                ("Mini Bananko 120 g Kraš", "cokolada"), ("Suho grožđe Šafram 200 g", "orasasti"), ("Šljiva bez koštice sušena 500 g Marjan Voće", "orasasti"), ("Annyer Complete N54 kestenjasta", "kosa"),
+                ("Adria lokum naranča 180 g", "bomboni"), ("Rogač mljeveni 200 g", "brasno"), ("Footbal mix yummy 400 g", "orasasti"), ("Jabuka crvena 2 kg", "voce"), ("Limun 500 g", "voce")):
             self.assertEqual(c.category([item("spar", name)]), want, name)
 
     def test_eggs_and_what_only_looks_like_them(self):

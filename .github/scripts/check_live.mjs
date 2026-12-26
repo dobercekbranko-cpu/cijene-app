@@ -36,6 +36,8 @@ for (const q of ["mlijeko", "kruh", "jaja"]) {
   product ??= r?.results[0].key;
   if (r) items.push({ key: r.results[0].similar_group ?? r.results[0].key, qty: 1 });
 }
+// Words that thousands of products have, the slowest searches there are.
+for (const q of ["sir", "sok", "voda", "vino", "riba", "ulje", "coko", "kava"]) await ask(`common word ${q}`, `/search?q=${q}&limit=20&${near}`, (b) => b.results?.length && `${b.results.length} found`);
 await ask("shops nearby", `/stores/near?${near}`, (b) => b.stores?.length && `${b.stores.length}`);
 if (items.length) {
   const key = encodeURIComponent(product);

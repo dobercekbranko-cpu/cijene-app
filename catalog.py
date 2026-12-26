@@ -72,6 +72,15 @@ CAT_CODE = {i: code for i, _, code, _ in CATEGORIES}
 # word that means something else here ("KORE ZA BAKLAVU RAMA" is no margarine).
 ODD = [
     ("casopisi", r"la voce|bibin carob|bojank"),
+    ("cokolada", r"bananko|cokoladic"),
+    ("jogurt", r"danonino"),
+    ("bomboni", r"lokum"),
+    ("kosa", r"annyer"),
+    ("duhan", r"(evo|terea|heets|neo|veo) .*stick|(evo|terea|neo|veo) .*(silver|gold|click)|sticks? (za )?(iqos|glo)"),
+    ("vitamini", r"polleo|izotonic|isotonic|proteini?[a-z]* (prah|wh)|whey|kreatin|creatin"),
+    ("smrznuto-povrce", r"~o.plant"),
+    ("orasasti", r"~yummy .*mix|~mix yummy|suho groz|susen[a-z]* (voc|mang|anan)|(sljiv|marelic|smokv|brusnic|grozd|jabuk|banan|mango|ananas|papaj|visnj|tresnj|kokos)[a-z]* .*(susen|suh[aeio]_|kandir|dehidr)|bucin[ae]? golic|golic[ae]_", "caj|musli|muesli|zob|cokol|kasic|kobas|muslin"),
+    ("brasno", r"rogac[a-z]* mlj|mljev[a-z]* rogac"),
     ("igracke", r"bazen_|bazen |intex_|madrac (mrez|raz|jag|slad|int)"),
     ("riba", r"krakov"),
     ("psi", r"zvakalic|vk dental"),
@@ -355,7 +364,7 @@ _LAST = [(r[0], _regex(_rule(r[1]))) for r in LAST]
 _WORD_BEFORE = re.compile(r"([a-z]+) +$")
 
 # Makers whose names are words for something else.
-_MAKER = re.compile(r"\b(marjan) voce\b|\bcro go\b|\bbakina kuhinja\b")
+_MAKER = re.compile(r"\b(marjan|boso) voce\b|\bcro go\b|\bbakina kuhinja\b")
 
 # What a chain itself says (only some do), for products whose names decide nothing.
 FIELD_HINT = [(c, re.compile(p)) for c, p in [
@@ -404,7 +413,8 @@ def category(items):
         if c is None and it.nbrand and len(it.nbrand) > 3:   # "Fini Mini goveđi okus" sold as brand + flavour
             c = name_category(fold(it.brand) + " " + n)
         if c:
-            votes[c] += 1 + len(n) / 1000
+            # A name of only a fruit is often a flavour that another chain writes out ("Mini jagoda").
+            votes[c] += (0.35 if c in ("voce", "povrce") else 1) + len(n) / 1000
     if votes:
         return max(votes.items(), key=lambda v: (v[1], v[0]))[0]
     for it in items:
