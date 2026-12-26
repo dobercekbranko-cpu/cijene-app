@@ -428,6 +428,10 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
         SELECT c.k, coalesce(e.special_price, e.price)
         FROM cand c JOIN price_variants e ON e.item_id = c.item_id
       )`;
+  // A name that is the word and nothing more ("KRUMPIR RINF. KG", "Mlijeko 1 l"): it tells which
+  // category the word belongs to.
+  const bare = "^" + words.map((w) => reEscape(stem(w)) + "[a-z]{0,2}").join(" ") +
+    String.raw`([ .,/%0-9]|\m(kg|g|l|ml|kom|rinf|rinfuza|rfz|rfs|svjezi|svjeza|svjeze|razred|kl|i|ii)\M)*$`;
   const rows = await sql`
     -- A common word is in tens of thousands of names: the slow tests below run only on the names of
     -- the products that most chains sell (food first, then names that start with the word, short ones).
@@ -439,8 +443,14 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
                length(ci.search_name), ci.id
       LIMIT 3000
     ),
+    -- "krumpir" is a vegetable first and frozen fries second, however many chains sell the fries.
+    home AS MATERIALIZED (
+      SELECT cat FROM common WHERE cat < ${FIRST_NON_FOOD} AND search_name ~ ${bare}
+      GROUP BY cat HAVING count(DISTINCT chain_code) > 1
+      ORDER BY count(DISTINCT chain_code) DESC, count(*) DESC, cat LIMIT 1
+    ),
     hits AS (
-      SELECT ci.id, ci.product_id, ci.name, ci.brand, ci.quantity, ci.unit, coalesce(ci.chains_n, 1) AS chains_n,
+      SELECT ci.id, coalesce(ci.cat = (SELECT cat FROM home), false) AS home, ci.product_id, ci.name, ci.brand, ci.quantity, ci.unit, coalesce(ci.chains_n, 1) AS chains_n,
              ${startsSql} AS starts,
              similarity(ci.search_name, ${full}) AS sim,
              coalesce(ci.cat >= ${FIRST_NON_FOOD}, coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
@@ -453,13 +463,13 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
     -- k > 0: products.id; k < 0: a chain item not matched to a product yet (-chain_items.id)
     grouped AS (
       SELECT coalesce(product_id, -id) AS k, bool_or(good) AND NOT bool_or(flavour) AND NOT bool_or(minor) AS good,
-             bool_or(starts) AS starts, max(sim) AS sim, bool_or(nonfood) AS nonfood,
+             bool_or(starts) AS starts, max(sim) AS sim, bool_or(nonfood) AS nonfood, bool_or(home) AS home,
              (array_agg(name ORDER BY starts DESC, sim DESC, id))[1] AS hit_name,
              (array_agg(brand ORDER BY id))[1] AS hit_brand,
              (array_agg(quantity ORDER BY id))[1] AS hit_quantity,
              (array_agg(unit ORDER BY id))[1] AS hit_unit
       FROM hits GROUP BY 1
-      ORDER BY bool_or(nonfood), 2 DESC, max(sim) + 0.25 * max(chains_n) + CASE WHEN bool_or(starts) THEN 0.15 ELSE 0 END DESC, 1
+      ORDER BY bool_or(nonfood), 2 DESC, bool_or(home) DESC, max(sim) + 0.25 * max(chains_n) + CASE WHEN bool_or(starts) THEN 0.15 ELSE 0 END DESC, 1
       LIMIT ${limit + 150}
     ),
     -- Everyday products first: each extra chain selling the product adds 0.25, so milk sold by
@@ -467,7 +477,7 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
     -- A product is non-food when any chain's name or category for it says so: one chain may
     -- call a body lotion just "MLIJEKO LACTOUREA 400ml" while another says "mlijeko za tijelo".
     keys AS (
-      SELECT g.k, g.starts, g.sim, g.hit_name, g.hit_brand, g.hit_quantity, g.hit_unit,
+      SELECT g.k, g.starts, g.home, g.sim, g.hit_name, g.hit_brand, g.hit_quantity, g.hit_unit,
              CASE WHEN coalesce(pw.cat >= ${FIRST_NON_FOOD}, g.nonfood OR coalesce(nc.nonfood, false)) THEN 2 WHEN g.good AND NOT coalesce(nc.flavour, false) AND NOT coalesce(nc.minor, false) THEN 0 ELSE 1 END AS level,
              g.sim + CASE WHEN g.starts THEN 0.15 ELSE 0 END + 0.25 * (coalesce(nc.n, 1) - 1)
                -- Fresh food sold by weight and named by the word ("Jabuka crvena", "Krumpir mladi"):
@@ -487,12 +497,12 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
                bool_or(search_name ~ ${afterSmallRe} AND search_name NOT LIKE ${likeEscape(stems[0]) + "%"}) AS minor
         FROM chain_items WHERE product_id = g.k AND g.k > 0
       ) nc ON true
-      ORDER BY 8, 9 DESC, g.k  -- 8 = level, 9 = score
+      ORDER BY level, g.home DESC, score DESC, g.k
       LIMIT ${limit}
     ),
     -- The same thing in other pack sizes stands right after the best placed one.
     ranked AS (
-      SELECT k.k, row_number() OVER (ORDER BY k.level, k.score DESC, k.k) AS place, p.family_id
+      SELECT k.k, row_number() OVER (ORDER BY k.level, k.home DESC, k.score DESC, k.k) AS place, p.family_id
       FROM keys k LEFT JOIN products p ON p.id = k.k
     ),
     shown AS (
@@ -1084,7 +1094,8 @@ export async function offers(sql: Sql, place: Place, chains: string[] | null, li
     JOIN chains c ON c.code = n.chain_code
     JOIN products p ON p.id = t.product_id
     ${productJoins(sql)}
-    ORDER BY t.nonfood, t.off DESC, t.product_id
+    -- A store known only by its town may be far away: its offers come after the sure ones.
+    ORDER BY t.nonfood, (n.location_precision = 'town'), t.off DESC, t.product_id
     LIMIT ${limit}`;
   return {
     offers: rows.map((r: any) => ({

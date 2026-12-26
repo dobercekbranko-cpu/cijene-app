@@ -88,3 +88,54 @@ export function bestSplit(baskets: StoreBasket[], you: Point, eurPerHour = 0): S
   }
   return best
 }
+
+export interface PairPlan {
+  parts: [SplitPart, SplitPart]
+  total: number
+  /** Keys neither store has. */
+  missing: string[]
+}
+
+/**
+ * For a long list that no store and no two stores have in full: the two nearby stores that
+ * together have the most of it, the cheaper pair among equals. Null when one store alone has as
+ * much, or when a pair has everything (that is bestSplit's answer).
+ */
+export function fullestPair(baskets: StoreBasket[], you: Point): PairPlan | null {
+  const stores = baskets.filter((b) => b.store.location_precision !== 'town' && b.lines.length > 0)
+  const keys = baskets.length ? [...baskets[0].lines.map((l) => l.key), ...baskets[0].missing.map((m) => m.key)] : []
+  const most = Math.max(0, ...baskets.map((b) => b.lines.length))
+  if (keys.length < 3 || most === keys.length) return null
+  const prices = stores.map((b) => new Map(b.lines.map((l) => [l.key, l.line_total])))
+  let best: PairPlan | null = null
+  let bestTrip = Infinity
+  for (let i = 0; i < stores.length; i++) {
+    for (let j = i + 1; j < stores.length; j++) {
+      const a: SplitPart = { store: stores[i].store, keys: [], total: 0 }
+      const b: SplitPart = { store: stores[j].store, keys: [], total: 0 }
+      const missing: string[] = []
+      for (const key of keys) {
+        const pa = prices[i].get(key)
+        const pb = prices[j].get(key)
+        if (pa === undefined && pb === undefined) {
+          missing.push(key)
+          if (best && missing.length > best.missing.length) break
+          continue
+        }
+        const inA = pb === undefined || (pa !== undefined && pa <= pb)
+        const part = inA ? a : b
+        part.keys.push(key)
+        part.total = money(part.total + (inA ? pa! : pb!))
+      }
+      if (keys.length - missing.length <= most || (best && missing.length > best.missing.length) || !a.keys.length || !b.keys.length) continue
+      const total = money(a.total + b.total)
+      const trip = km(you, a.store) + km(a.store, b.store) + km(b.store, you)
+      // The totals of two pairs compare only when they miss the same products.
+      const same = best !== null && best.missing.length === missing.length
+      if (same && best!.missing.join() === missing.join() ? total > best!.total || (total === best!.total && trip >= bestTrip) : same && trip >= bestTrip) continue
+      best = { parts: a.keys.length >= b.keys.length ? [a, b] : [b, a], total, missing }
+      bestTrip = trip
+    }
+  }
+  return best && best.missing.length ? best : null
+}

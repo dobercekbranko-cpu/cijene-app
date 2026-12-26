@@ -8,7 +8,7 @@ const upperFirst = (s: string) => s.replace(/\p{L}/u, (c) => c.toUpperCase());
 
 /** Written in capitals: enough letters to tell, and at most one in ten is small ("1 l", "x"). */
 function shouting(s: string, atLeast = 4): boolean {
-  const letters = [...s].filter((c) => LETTER.test(c));
+  const letters = [...s.replace(/\d ?(kom|kg|dag|gr|g|ml|dl|cl|l|cm|mm)(?![\p{L}\d])/giu, "")].filter((c) => LETTER.test(c));
   if (letters.length < atLeast) return false;
   const small = letters.filter((c) => c !== c.toUpperCase()).length;
   return small / letters.length <= 0.1;
@@ -16,6 +16,17 @@ function shouting(s: string, atLeast = 4): boolean {
 
 // Stay in capitals inside a name that was all capitals.
 const KEEP = new Set(["UHT", "LED", "USB", "TV", "XL", "XXL", "XXXL", "UV", "SPF", "PVC", "BBQ", "XS", "WC", "HD", "NBA", "BMW", "HDMI", "AA", "AAA", "BCAA", "DVD", "IQF"]);
+// Makers whose names stand in many product names while the brand field says something else
+// ("Juha Fini Mini ... PODRAVKA" has the brand Fini Mini). Only words that mean nothing else.
+const MAKERS = new Set(
+  ("podravka vindija dukat ledo kras zvijezda franck gavrilovic pivac belje cekin zott alpro milka nestle maggi barilla nivea dove rexona " +
+    "colgate palmolive pampers ariel persil faks ornel saponia violeta zewa somat domestos cedevita jamnica cetina juicy vindi " +
+    "fructal maraska badel zdenka meggle president philadelphia ferrero nutella kinder haribo oetker dolcela lino argeta koketa kandit " +
+    "zvecevo koestlin barcaffe nescafe jacobs lavazza thomy heinz knorr vegeta kotanyi safram naturavita agristar becutan " +
+    "garnier loreal schauma syoss gliss pantene elseve gillette whiskas felix friskies pedigree orbit pringles chio lorenz kviki " +
+    "jaffa bambi ragusa delamaris podlogar perutnina babic coca cola fanta sprite pepsi schwepps cockta " +
+    "ozujsko karlovacko heineken giana bonduelle frikom sljeme vrbovec bregov").split(" "),
+);
 const UNITS = "kg|dag|gr|g|ml|dl|cl|l|kom|cm|mm";
 const UNIT_AFTER_NUMBER = new RegExp(String.raw`(\d)\s?(${UNITS})(?![\p{L}\d])`, "giu");
 
@@ -31,7 +42,7 @@ function lowerWord(word: string, brandWords: Set<string>): string {
   // Two or three consonants are an abbreviation ("PVC", "KTC"), except "SL.", "SV." and the like.
   if (bare.length > 1 && bare.length <= 3 && !/[AEIOURaeiour]/.test(bare) && !word.includes(".")) return word;
   const low = word.toLowerCase();
-  return brandWords.has(fold(bare)) ? upperFirst(low) : low;
+  return brandWords.has(fold(bare)) || MAKERS.has(fold(bare)) ? upperFirst(low) : low;
 }
 
 /** A product name as a person would write it. `brand` keeps its capital letter. */

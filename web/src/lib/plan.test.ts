@@ -84,6 +84,14 @@ describe('what to buy', () => {
     expect(choose({ id: 'krumpir', amount: 1200, text: '' }, [p('Krumpir', 1, { unit: 'kg', per_kg: true })])[0]).toMatchObject({ packs: 0, qty: 1 })
   })
 
+  it('prefers what other shops have too over one chain\'s own item, and plain pasta over wholegrain', () => {
+    const own = p('Krumpir rinf', 0.5, { unit: 'kg', per_kg: true, category: 'povrce', chains: ['a'] })
+    const shared = p('Krumpir', 0.6, { unit: 'kg', per_kg: true, category: 'povrce', chains: ['a'], similar_group: 'g1' })
+    expect(choose({ id: 'krumpir', amount: 2000, text: '' }, [own, shared])[0].product.name).toBe('Krumpir')
+    expect(choose({ id: 'krumpir', amount: 2000, text: '' }, [own])[0].product.name).toBe('Krumpir rinf')
+    expect(fits('spageti', p('Integralni špageti 500 g', 1))).toBe(false)
+  })
+
   it('finds products once, and joins a similar one on the list', async () => {
     const api = createMockApi({ delayMs: 0 })
     let searches = 0

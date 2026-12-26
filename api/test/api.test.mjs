@@ -170,6 +170,15 @@ test("search: the food itself before tools, toys and words hidden inside other w
   }
 });
 
+test("search: a word finds its own kind of goods first", async () => {
+  // Frozen fries are sold by 16 chains, each chain's loose potatoes by one.
+  for (const [q, want] of [["krumpir", "povrce"], ["jabuka", "voce"], ["mlijeko", "mlijeko"], ["jaja", "jaja"], ["kruh", "kruh"]]) {
+    const r = await call("/search?" + qs({ q, limit: 5, ...NEAR }));
+    log(`${q}: ${r.body.results.map((x) => `${x.name} [${x.category}]`).join(" | ")}`);
+    assert.equal(r.body.results[0].category, want, q);
+  }
+});
+
 test("search: fish by kind for 'riba', and snacks after the food they taste of", async () => {
   // Fresh fish is named by its kind (oslić, srdela, losos...), rarely "riba".
   const fish = await call("/search?" + qs({ q: "riba", limit: 10 }));

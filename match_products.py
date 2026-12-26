@@ -549,7 +549,7 @@ FILLER = {"razred", "klasa", "kl", "pak", "pakirano", "pakiranje", "vak", "vakuu
           "svj", "svjez", "svjeze", "svjeza", "svjezi", "svjezih", "rezani", "narezani", "rez",
           "kom", "kos", "pcs", "uzgoj", "podni", "podnog", "nmnp", "sb", "xxl", "xl", "maxi",
           "family", "obiteljsko", "obiteljski", "akcija", "novo", "new", "gratis", "pec", "pecen",
-          "raz", "oc", "tip", "pakirani", "pakirana", "hdpe", "esl", "cepom", "pvc", "ugost", "snizenje", "rinfuza"}
+          "raz", "oc", "tip", "pakirani", "pakirana", "hdpe", "esl", "cepom", "pvc", "ugost", "snizenje", "rinfuza", "rinfuzi", "rinfuzno", "rinf", "rfuz"}
 # Variant markers: two products are similar only if they have the same variant markers.
 VARIANT_WORDS = {
     "bio": {"bio", "eko", "organic", "organski", "ekoloski", "ekoloska", "naturpur", "kbio", "biozone"},

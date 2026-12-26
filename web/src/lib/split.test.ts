@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Store, StoreBasket } from '../api/types'
-import { bestSplit } from './split'
+import { bestSplit, fullestPair } from './split'
 
 const YOU = { lat: 45.81, lon: 15.98 }
 const store = (id: number, dLat: number, precision: Store['location_precision'] = 'address'): Store => ({
@@ -59,5 +59,29 @@ describe('splitting a basket between two stores', () => {
 
   it('needs at least two products', () => {
     expect(bestSplit([basket(store(1, 0.005), ['kruh'], { kruh: 1 }), basket(store(2, 0.01), ['kruh'], { kruh: 3 })], YOU)).toBeNull()
+  })
+})
+
+describe('a list that no two stores have in full', () => {
+  const all = ['kruh', 'mlijeko', 'kava', 'riža', 'šafran']
+  const a = basket(store(1, 0.005), all, { kruh: 1, mlijeko: 1 })
+  const b = basket(store(2, 0.01), all, { mlijeko: 0.9, kava: 6, riža: 2 })
+  const c = basket(store(3, -0.004), all, { kruh: 1, kava: 7 })
+
+  it('names the pair that has the most of it and what neither has', () => {
+    const p = fullestPair([a, b, c], YOU)!
+    expect(p.missing).toEqual(['šafran'])
+    expect(p.parts.map((x) => x.store.id)).toEqual([2, 1])
+    expect(p.total).toBe(9.9)
+  })
+
+  it('takes the cheaper of two pairs that miss the same', () => {
+    const d = basket(store(4, 0.02), all, { kruh: 0.5 })
+    expect(fullestPair([a, b, d], YOU)!.total).toBe(9.4)
+  })
+
+  it('says nothing when one store has as much, or when two have it all', () => {
+    expect(fullestPair([b, basket(store(5, 0.01), all, { kava: 5 })], YOU)).toBeNull()
+    expect(fullestPair([a, basket(store(6, 0.01), all, { kava: 5, riža: 1, šafran: 4 })], YOU)).toBeNull()
   })
 })

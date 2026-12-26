@@ -10,6 +10,7 @@ import { ProductPicture } from '../components/ProductPhoto'
 import { Categories } from '../components/Categories'
 import { perPiece } from '../components/PackList'
 import { ScanDialog, canScan } from '../components/ScanDialog'
+import { mergeLoose } from '../lib/mergeLoose'
 import { pickOffers } from '../lib/pickOffers'
 import type { SearchResponse, SearchResult } from '../api'
 
@@ -250,8 +251,9 @@ function Results({ state, query: typed, onRetry }: { state: ReturnType<typeof us
   if (state.status === 'error') return <ErrorNote message={state.message} onRetry={onRetry} />
   const query = state.value.query
   const old = query !== typed
-  const list = state.value.results.filter((r) => r.min_price != null)
-  const elsewhere = state.value.results.filter((r) => r.min_price == null)
+  const results = mergeLoose(state.value.results)
+  const list = results.filter((r) => r.min_price != null)
+  const elsewhere = results.filter((r) => r.min_price == null)
   return (
     <section aria-labelledby="res-h" aria-busy={old} className={old ? 'opacity-60' : ''}>
       <h2 id="res-h" className="h-part mb-2" aria-live="polite">

@@ -7,10 +7,11 @@ import { ChainName, ErrorNote, PageTitle, PublishedOn, ShelfTag, Spinner } from 
 import { AddButton } from '../components/AddButton'
 import { ProductPicture } from '../components/ProductPhoto'
 import { useAddToBasket } from '../components/AddToBasket'
+import { groupOffers, type OfferGroup } from '../lib/groupOffers'
 import type { Offer } from '../api'
 
 /** The most offers one page brings. */
-const LIMIT = 60
+const LIMIT = 100
 
 /** Special offers in nearby stores, biggest discount first. */
 export default function OffersPage() {
@@ -100,8 +101,8 @@ export default function OffersPage() {
             </>
           )}
           <ul className={list.length ? 'band-list' : 'hidden'}>
-            {list.map((o) => (
-              <OfferRow key={o.key} o={o} onAdd={() =>
+            {groupOffers(list).map((g) => (
+              <OfferRows key={g.first.key} g={g} onAdd={(o) =>
                 add.request({ key: o.key, name: o.name, size: formatSize(o.quantity, o.unit), group: o.similar_group ?? null, groupLabel: o.similar_group_label })
               } />
             ))}
@@ -115,6 +116,25 @@ export default function OffersPage() {
         </section>
       )}
     </div>
+  )
+}
+
+/** A product on offer, and behind a button the others of its kind at the same price. */
+function OfferRows({ g, onAdd }: { g: OfferGroup; onAdd: (o: Offer) => void }) {
+  const [open, setOpen] = useState(false)
+  const n = g.others.length
+  return (
+    <>
+      <OfferRow o={g.first} onAdd={() => onAdd(g.first)} />
+      {n > 0 && (
+        <li className="px-4">
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-12 font-semibold text-sea underline underline-offset-4">
+            {open ? 'Sakrij ostale' : `Još ${n} po istoj cijeni`}
+          </button>
+        </li>
+      )}
+      {open && g.others.map((o) => <OfferRow key={o.key} o={o} onAdd={() => onAdd(o)} />)}
+    </>
   )
 }
 

@@ -44,7 +44,7 @@ export function needs(dishes: Dish[]): Need[] {
 // Choosing products
 // ---------------------------------------------------------------------------
 
-export type Found = Pick<SearchResult, 'key' | 'name' | 'quantity' | 'unit' | 'min_price' | 'per_kg' | 'category' | 'similar_group'>
+export type Found = Pick<SearchResult, 'key' | 'name' | 'quantity' | 'unit' | 'min_price' | 'per_kg' | 'category' | 'similar_group'> & { chains?: string[] }
 
 export interface Choice {
   product: Found
@@ -97,7 +97,9 @@ export function choose(need: Need, found: Found[]): Choice[] {
   for (const product of found) {
     const price = product.min_price
     if (price == null || price <= 0 || !fits(need.id, product)) continue
-    const unsure = product.category ? 0 : 1
+    // A product of one chain with nothing similar elsewhere would leave every other shop without it.
+    const lone = product.similar_group == null && (product.chains?.length ?? 1) < 3
+    const unsure = (product.category ? 0 : 1) + (lone ? 1 : 0)
     if (product.per_kg || (product.unit === 'kg' && !product.quantity)) {
       if (item.pieces) continue
       // The list knows only whole kilos: for a head of garlic a pack is the truer price.
