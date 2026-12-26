@@ -24,7 +24,8 @@ class Categories(unittest.TestCase):
 
     def test_names(self):
         for name, want in (
-                ("Fini-Mini Noodles kokošji okus 5x75g", "juhe"), ("MLIJEKO TRAJNO 2,8% 1L", "mlijeko"), ("Mlijeko za tijelo 400 ml", "tijelo"),
+                ("Fini-Mini Noodles kokošji okus 5x75g", "juhe"), ("Rukavići za plivanje mickey", "igracke"), ("Rukavice Semperit M-8", "ciscenje"), ("Rukavice zimske muške", "odjeca"),
+                ("Deli gumica banana 1K", "skola"), ("MLIJEKO TRAJNO 2,8% 1L", "mlijeko"), ("Mlijeko za tijelo 400 ml", "tijelo"),
                 ("Gel za tuš čokolada", "tijelo"), ("Čokolada Milka 100g", "cokolada"), ("Hrana za mačke piletina", "macke"),
                 ("Jogurt jagoda 150 g", "jogurt"), ("Jagoda 500 g", "voce"), ("Sladoled jagoda 1 l", "sladoled"), ("Vanilin šećer 10 g", "brasno"),
                 ("Šećer kristal 1 kg", "secer"), ("Paprika crvena mljevena 50 g", "zacini"), ("Paprika babura", "povrce"), ("Čaj kamilica", "caj"),

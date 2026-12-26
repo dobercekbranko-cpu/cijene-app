@@ -71,6 +71,10 @@ CAT_CODE = {i: code for i, _, code, _ in CATEGORIES}
 # alternative starts at the start of a word, or anywhere when it begins with "~". "_" is a word's end.
 # Found by reading what a shopper sees first in every category; tried before all other lists.
 SEEN = [
+    ("igracke", r"ruk[a-z.]* za pliv|(rukavi|rukavici|rukavice) (minnie|mickey|fruitastic|astro|spider)|umjetn[a-z]* (gran|cvij|bor_|vijen)|(grancic|grana|cvijet|vijenac|buket)[a-z]* .*umjetn"),
+    ("vatromet", r"rodendan[a-z]* kap[ea]_"),
+    ("skola", r"(deli|maped|milan|faber|pelikan|connect|optimum) gumic"),
+    ("ciscenje", r"rukavice (semperit|sempertip)"),
     ("psi", r"hrana (za )?ps[ei]_|poslastica za pse"),
     ("macke", r"hrana (za )?mack"),
     ("pokloni", r"(poklon|prigodni) (.* )?paket|pokl?[a-z.]* pak"),
