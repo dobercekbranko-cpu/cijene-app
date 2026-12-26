@@ -21,7 +21,7 @@ class Categories(unittest.TestCase):
                 ("Jogurt jagoda 150 g", "jogurt"), ("Jagoda 500 g", "voce"), ("Sladoled jagoda 1 l", "sladoled"), ("Vanilin šećer 10 g", "brasno"),
                 ("Šećer kristal 1 kg", "secer"), ("Paprika crvena mljevena 50 g", "zacini"), ("Paprika babura", "povrce"), ("Čaj kamilica", "caj"),
                 ("Deterdžent za suđe limun", "posude"), ("Deterdžent za rublje 3 l", "rublje"), ("Tuna u ulju 80 g", "riblje-konzerve"),
-                ("Svježa jaja M 10/1", "jaja"), ("Pileća juha 60 g", "juhe"), ("Pileći file", "piletina"), ("Pivo svijetlo 0,5 l", "pivo")):
+                ("Svježa jaja M 10/1", "jaja"), ("Pileća juha 60 g", "juhe"), ("Pileći file", "piletina"), ("LED pahuljice", "igracke"), ("Zobene pahuljice 500 g", "pahuljice"), ("Pivo svijetlo 0,5 l", "pivo")):
             self.assertEqual(c.category([item("spar", name)]), want, name)
 
     def test_eggs_and_what_only_looks_like_them(self):
