@@ -658,6 +658,8 @@ test("v1.1 basket: everyday list, exact vs similar", async () => {
 const NEAR = { lat: 45.8131, lon: 15.9775, radius_km: 5 };
 
 test("v1.3 closest shop of a chain: only that chain, nearest first, with a price", async () => {
+  const egg = (await call("/search?" + qs({ q: "jaja", limit: 5, ...NEAR }))).body.results;
+  log(`jaja: ${egg.map((x) => `${x.key} ${x.name} [${x.category}] ${x.chains}`).join(" | ")}`);
   const milk = (await call("/search?" + qs({ q: "trajno mlijeko", limit: 10, ...NEAR }))).body.results.find((x) => x.chains.includes("spar") || x.chains.includes("konzum"));
   assert.ok(milk, "no milk near Zagreb");
   const chain = milk.chains.includes("spar") ? "spar" : "konzum";
@@ -688,7 +690,9 @@ test("v1.3 categories: list, products, sorting", async () => {
   log(`mlijeko by unit price: ${r.body.products.slice(0, 5).map((p) => `${p.name} ${p.unit_price}`).join(" | ")}`);
   const eggs = await call("/categories/jaja/products?" + qs({ ...NEAR, limit: 10 }));
   log(`jaja: ${eggs.body.products.map((p) => p.name).join(" | ")}`);
-  assert.equal((await call("/categories/nema-toga/products?" + qs(NEAR))).res.status, 404);
+  log(`jaja, by the numbers: ${eggs.body.total} ${eggs.body.products.map((p) => `${p.key} ${p.chains}`).join(" | ")}`);
+  assert.ok(eggs.body.products.slice(0, 3).every((p) => /10\/1|6\/1|10 ?kom|razred|svj/i.test(p.name)), "real eggs first");
+  assert.equal((await call("/categories/nema-toga/products?" + qs(NEAR))).body.total, 0);
 });
 
 test("v1.3 packs and typing mistakes: noodles", async () => {

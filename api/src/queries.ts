@@ -267,7 +267,7 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 // category (about half its items, checked 5 Dec 2026); for the rest, words in the folded name
 // (lowercase, no č/ć/š/ž/đ) decide. "sun" and "krema za" alone are avoided: they catch Capri-Sun,
 // "u sun. ulju" (sunflower oil) and "krema za kolače" (checked on all names of 3 Dec 2026).
-export const FIRST_NON_FOOD = 110; // categories.id: hygiene, household, pets, other (catalog.py)
+export const FIRST_NON_FOOD = 101; // categories.id: nappies and baby care, hygiene, household, pets, other (catalog.py)
 export const NON_FOOD_CATEGORIES = ["KOZMETIKA", "SREDSTVA ZA ČIŠĆENJE", "PROIZVODI ZA KUĆANSTVO", "TOALETNE POTREPŠTINE"];
 export const NON_FOOD_WORDS = [
   "za suncan", "nakon sun", "poslije sun", String.raw`posl\.? ?sun`, String.raw`\mza sun\.`, "sun kiss", "sun care", "sunlove", String.raw`\mspf`,
