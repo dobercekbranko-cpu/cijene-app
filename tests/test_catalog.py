@@ -24,6 +24,12 @@ class Categories(unittest.TestCase):
                 ("Svježa jaja M 10/1", "jaja"), ("Pileća juha 60 g", "juhe"), ("Pileći file", "piletina"), ("Pivo svijetlo 0,5 l", "pivo")):
             self.assertEqual(c.category([item("spar", name)]), want, name)
 
+    def test_eggs_and_what_only_looks_like_them(self):
+        for name in ("Jaja", "JAJA S BUDGET L 10/1", "Gala Jaja iz podnog uzgoja", "Jaja 30 kom"):
+            self.assertEqual(c.category([item("spar", name)]), "jaja", name)
+        for name in ("Jaja za oslikavanje 10/1", "Jaje za čaj s posudom", "Jaja u tubi zlatna 10/1", "Desert quark maxi jaje s igračkom 160 g", "Dekoracija za jaja 12/1"):
+            self.assertNotEqual(c.category([item("spar", name)]), "jaja", name)
+
 
 class Packs(unittest.TestCase):
     def test_sizes(self):

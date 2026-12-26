@@ -75,7 +75,7 @@ FIRST = [
     ("povrce", r"rajcic[a-z]* slj"),
     ("meso", r"svinj[a-z.]* koz"),
     ("kuhinja", r"salic[ae]_"),
-    ("jaja", r"jaj[ae] .*(razred|podn|kavez|kavezn|svj|uzgoj|klas|_[smlx]{1,2}_|(6|10|12|15|18|20|30)[/ ]?1|(10|12|15|20|30) ?kom)|svj[a-z.]* jaj|prepelic[a-z]* jaj|jaj[ae] prepel", "tijest|tje_|tjest|rezanc|krpic|majon|cokol|_set_|deko|boj[aiu]|saren|ukras|vezic|pisan|usk"),
+    ("jaja", r"jaj[ae] .*(razred|podn|kavez|kavezn|svj|uzgoj|klas|_(m|l|xl)_|(6|10|12|15|18|20|30)[/ ]?1|(10|12|15|20|30) ?kom)|^ *jaja *$|svj[a-z.]* jaj|prepelic[a-z]* jaj|jaj[ae] prepel", "tijest|tje_|tjest|rezanc|krpic|majon|cokol|_set_|deko|boj[aiu]|saren|ukras|vezic|pisan|usk|oslik|tub[aeiu]|stirop|plasti|_pvc|drven|figur|igrac|posud|_caj|desert|quark|za bojan|farb"),
     ("tjestenina", r"tijest[oa] (rez|fil|sirok|usk|za juh|s ?mrk)|tje_ .*jaj|cetina .*br[. ]?[0-9]"),
     ("posude", r"^jar_|jar .*(plat|kaps|tabl|extra)|deterd[a-z]+ .*jar_"),
     ("zestoka", r"vodka|votka", "bomb|caka|casa|cas[ae]"),

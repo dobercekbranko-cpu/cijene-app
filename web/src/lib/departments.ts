@@ -33,7 +33,7 @@ const WORDS: [department: string, words: RegExp][] = [
   ['Kruh i peciva', /\b(kruh|peciv|kifl|burek|tort[aeu]\b|kolac|tost|zemlj|kroasan)/],
   ['Meso i riba', /\b(mes[oa]\b|mljeven|pilet|pilec|puret|svinj|junet|govedin|sunk|salam|kobasic|cevap|slanin|rib[aeu]\b|tun[aeu]\b|hrenovk|pastet|odrez)/],
   ['Mliječno i jaja', /\b(mlijek|jogurt|sir(a|evi)?\b|vrhnj|jaj[ae]\b|maslac|margarin|kefir)/],
-  ['Osnovne namirnice', /\b(brasn|secer|soli?\b|ulj[ea]\b|riz[aeu]\b|tjestenin|spaget|juh[aeu]\b|kecap|majonez|senf|ocat\b|octa\b|papar\b|zacin|grah\b|kvas|med\b|pekmez|pahuljic|kukuruz)/],
+  ['Osnovne namirnice', /\b(brasn|secer|soli?\b|ulj[ea]\b|riz[aeu]\b|tjestenin|tjest\b|spaget|krpice|fusil|penne|makaron|juh[aeu]\b|kecap|majonez|senf|ocat\b|octa\b|papar\b|zacin|grah\b|kvas|med\b|pekmez|pahuljic|kukuruz)/],
   ['Voće i povrće', /\b(voc[ea]\b|povrc|jabuk|banan|limun|naranc|mandarin|krump|luka?\b|cesnjak|rajcic|salat|mrkv|paprik|krastav|kupus|grozdj|krusk|jagod|spinat|tikvic|persin)/],
 ]
 
