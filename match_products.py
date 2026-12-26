@@ -1169,17 +1169,6 @@ def run(rematch_all=False, regroup_all=False):
         report(cur)
 
 
-def product_reps(items):
-    """One representative item per product (preferred chain naming) and each product's chains."""
-    reps, chains_of = {}, defaultdict(set)
-    for it in sorted(items, key=lambda i: (PREFERRED_NAME.get(i.chain, 9), i.id)):
-        if it.product_id is None:
-            continue
-        reps.setdefault(it.product_id, it)
-        chains_of[it.product_id].add(it.chain)
-    return reps, chains_of
-
-
 def group_label(it, feat):
     nums = sorted(x.replace("p", "", 1) + "%" if x.startswith("p") else x for x in feat[2])
     variants = sorted(v.replace("flavour ", "") for v in feat[1])
@@ -1351,13 +1340,15 @@ def groups_report(n=60):
         n_stores = dict(cur.fetchall())
     items = [Item(*r[:9]) for r in rows]
     gid = {r[8]: r[9] for r in rows}
-    reps, chains_of = product_reps(items)
     vocab = SimilarVocab(items)
+    # The same view of each product (words all its chains agree on, checked sizes) as the groups are made from.
+    items_of, reps, _, all_feats, _ = view(items, lambda it: it.product_id, vocab)
+    chains_of = {k: {it.chain for it in v} for k, v in items_of.items()}
     groups = defaultdict(list)
     for k in reps:
         if gid.get(k):
             groups[gid[k]].append(k)
-    feats = {k: kind_features(reps[k], vocab) for v in groups.values() for k in v}
+    feats = {k: all_feats[k] for v in groups.values() for k in v if k in all_feats}
     # a group is shown under its most widely sold product
     members = {sorted(v, key=lambda k: -len(chains_of[k]))[0]: v for v in groups.values()}
     span = Counter(len(set().union(*(chains_of[k] for k in v))) for v in members.values())
@@ -1367,10 +1358,10 @@ def groups_report(n=60):
     mixed = oversize = 0
     for g, v in groups.items():
         seed = seed_of.get(g)
-        if seed not in reps:   # a group made by hand from the review table
+        if seed not in all_feats:   # a group made by hand from the review table
             continue
-        fs = kind_features(reps[seed], vocab)
-        mixed += sum(1 for k in v if feats[k][1] != fs[1])
+        fs = all_feats[seed]
+        mixed += sum(1 for k in v if k in feats and feats[k][1] != fs[1])
         oversize += sum(1 for k in v if not similar_size(reps[k], reps[seed]))
     print(f"rule check: products mixing variants with their group: {mixed}; "
           f"pack size outside 15% of the group: {oversize}")
