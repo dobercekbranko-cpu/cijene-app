@@ -95,6 +95,9 @@ class ByAddress(unittest.TestCase):
         self.assertEqual(matched([s], one), {1: self.H})
         self.assertEqual(matched([s], one, two), {})
         self.assertEqual(matched([s, place(2, "studenac", "Riva 1", "Postira", "21410")], one), {})
+        # The other store of the town has its own shop on the map already.
+        other = place(3, "studenac", "Riva 1", "Postira", "21410", 3000, "address")
+        self.assertEqual(matched([s, other], one, shop("Studenac", 3005, "24/7")), {1: self.H, 3: "24/7"})
         self.assertEqual(matched([s], self.at("Vukovarska", "9", "", 900, "Studenac")), {})
 
     def test_exact_place(self):

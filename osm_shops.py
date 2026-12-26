@@ -11,7 +11,7 @@ shops. A store gets hours only when it is sure which shop on the map it is. In t
   address  the same street and house number in the same town;
   near     our exact place and a shop of the chain within 150 m, clearly closer than any other;
   street   we know only the street: the chain's one shop on that street, or right beside our point;
-  town     the chain has one store in the town, and the map one shop of the chain there.
+  town     one store of the chain is left in the town, and one shop of the chain on the map.
 In each step neither of the two may have another candidate, and an address that says otherwise rules
 a shop out. A store we could place only by its street or town also gets the shop's exact place.
 
@@ -255,7 +255,8 @@ def match_how(stores, shops):
              and not says_otherwise(s, o) and same_town(s, o, 2500))
         step("street", lambda s, o: s.level == "street" and s.lat is not None and not o.street
              and metres(s, o) <= 400 and alone(s, o, 1000))
-        step("town", lambda s, o: s.lat is not None and s.city and towns[s.city] == 1 and not says_otherwise(s, o)
+        still = Counter(s.city for s in left.values())
+        step("town", lambda s, o: s.lat is not None and s.city and towns[s.city] <= 3 and still[s.city] == 1 and not says_otherwise(s, o)
              and (not o.city or o.city == s.city or o.zip == s.zip)
              and metres(s, o) <= (600 if s.level == "address" else 2500) and alone(s, o, 4000))
     return result
