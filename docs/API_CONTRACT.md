@@ -48,6 +48,28 @@ These replace the matching parts of v1 below.
   out. `weak` = the product was cheaper than this within the last 30 days.
 - **history** ends a price group's line when no store uses the group any more.
 
+## v1.3 additions (25 and 26 Dec 2026)
+All of these are additions; the v1.2 app keeps working with this API.
+- **Own chains and shops:** every request with a place also takes `chains=konzum,spar` and `stores=12,34`
+  (only those shops, whatever their distance; the basket takes the same two fields in its body).
+- **`GET /products/{key}/nearest?chain=spar&lat=..&lon=..[&limit=5]`**: the closest shops of one chain that
+  sell the product, up to 150 km away, nearest first:
+  `{ "stores": [ { "store": { ...stores/near fields... }, "price": .., "special_price": .., "effective_price": .. } ] }`.
+- **`GET /products?keys=p:1,p:2&lat=..&lon=..&radius_km=3`**: up to 60 products with their best price nearby
+  (followed products, recipes). Each carries `asked`, the key it was asked by.
+- **`GET /categories`**: departments with their categories (`code`, `name`, number of products).
+  **`GET /categories/{code}/products?lat=..&lon=..&radius_km=3[&sort=..][&offset=0][&limit=30]`**: products sold
+  nearby, with `total` and `next` (the next offset, or null). Sorting: most chains first (default), price,
+  unit price, discount.
+- **Products carry** `category` (code or null), `family` (the same thing in other pack sizes) and `pack_count`
+  (pieces in a multipack). `products/{key}/prices` also returns `packs` (the other sizes with their best price)
+  and `elsewhere` (chains that sell it, but not nearby, with their price).
+- **search:** when nothing matches, one typing mistake per word is corrected and the answer carries
+  `corrected`: the words really searched. A word finds its own kind of goods first ("krumpir": potatoes
+  before frozen fries), and other sizes of a product stand beside it.
+- **offers** also takes `category=mlijeko`; offers of shops whose exact place is unknown come last.
+- **Shops carry** `hours`: opening hours from OpenStreetMap (ODbL, the credit must be shown) or null.
+
 The web app (`web/`) and the API (`api/`) both follow this contract.
 Change it only together: whoever changes it updates this file in the same commit.
 
