@@ -28,7 +28,7 @@ const WORDS: [department: string, words: RegExp][] = [
   ['Higijena i ljepota', /\b(sampon|sapun|gel za|zubn|toalet|wc\b|ulosci|ulozaka|dezodorans|krem[aeu] za|maramic|papirnat)/],
   ['Djeca', /\b(pelen|kasic)/],
   ['Ljubimci', /\b(hran[aeu] za (psa|pse|macku|macke|ptice)|pijesak za mack)/],
-  ['Pića', /\b(vod[aeu]\b|sok(ovi?)?\b|piv[oa]\b|vin[oa]\b|kav[aeu]\b|caj(evi)?\b|mineraln|cola\b|kola\b)/],
+  ['Pića', /\b(vod[aeu]\b|sok(ovi?)?\b|cedevit|piv[oa]\b|vin[oa]\b|kav[aeu]\b|caj(evi)?\b|mineraln|cola\b|kola\b)/],
   ['Slatko i slano', /\b(cokolad|keks|bombon|cips|stapic|kikiriki|napolitank|lizalic|nesto (slatko|za desert))/],
   ['Kruh i peciva', /\b(kruh|peciv|kifl|burek|tort[aeu]\b|kolac|tost|zemlj|kroasan)/],
   ['Meso i riba', /\b(mes[oa]\b|mljeven|pilet|pilec|puret|svinj|junet|govedin|sunk|salam|kobasic|cevap|slanin|rib[aeu]\b|tun[aeu]\b|hrenovk|pastet|odrez)/],

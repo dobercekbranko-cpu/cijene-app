@@ -652,3 +652,61 @@ test("v1.1 basket: everyday list, exact vs similar", async () => {
   }
   for (const s of similar.body.stores) for (const l of s.lines) assert.equal(l.used.substitute, l.used.key !== l.key);
 });
+
+// ---------------------------------------------------------------- closest shop, packs, categories
+
+const NEAR = { lat: 45.8131, lon: 15.9775, radius_km: 5 };
+
+test("v1.3 closest shop of a chain: only that chain, nearest first, with a price", async () => {
+  const milk = (await call("/search?" + qs({ q: "trajno mlijeko", limit: 10, ...NEAR }))).body.results.find((x) => x.chains.includes("spar") || x.chains.includes("konzum"));
+  assert.ok(milk, "no milk near Zagreb");
+  const chain = milk.chains.includes("spar") ? "spar" : "konzum";
+  const r = await call(`/products/${milk.key}/nearest?` + qs({ chain, lat: NEAR.lat, lon: NEAR.lon }));
+  assert.equal(r.res.status, 200);
+  assert.ok(r.body.stores.length > 0);
+  let last = -1;
+  for (const s of r.body.stores) {
+    assert.equal(s.store.chain, chain);
+    assert.ok(s.effective_price > 0);
+    if (s.store.location_precision === "town") continue;
+    assert.ok(s.store.distance_km >= last, "not nearest first");
+    last = s.store.distance_km;
+  }
+  assert.equal((await call(`/products/${milk.key}/nearest?` + qs({ chain: "x'x", ...NEAR }))).res.status, 400);
+});
+
+test("v1.3 categories: list, products, sorting", async () => {
+  const c = await call("/categories");
+  assert.equal(c.res.status, 200);
+  const codes = c.body.departments.flatMap((d) => d.categories.map((x) => x.code));
+  for (const want of ["mlijeko", "kruh", "kava", "jaja"]) assert.ok(codes.includes(want), want);
+  const r = await timed("GET /categories/mlijeko/products", "/categories/mlijeko/products?" + qs({ ...NEAR, limit: 10, sort: "unit" }));
+  assert.equal(r.res.status, 200);
+  assert.ok(r.body.products.length === 10 && r.body.total > 10);
+  const prices = r.body.products.map((p) => p.unit_price).filter((x) => x != null);
+  assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+  log(`mlijeko by unit price: ${r.body.products.slice(0, 5).map((p) => `${p.name} ${p.unit_price}`).join(" | ")}`);
+  const eggs = await call("/categories/jaja/products?" + qs({ ...NEAR, limit: 10 }));
+  log(`jaja: ${eggs.body.products.map((p) => p.name).join(" | ")}`);
+  assert.equal((await call("/categories/nema-toga/products?" + qs(NEAR))).res.status, 404);
+});
+
+test("v1.3 packs and typing mistakes: noodles", async () => {
+  const wrong = await call("/search?" + qs({ q: "pini mini", limit: 10, ...NEAR }));
+  assert.equal(wrong.res.status, 200);
+  log(`pini mini -> ${wrong.body.corrected}: ${wrong.body.results.slice(0, 5).map((x) => x.name).join(" | ")}`);
+  assert.ok(wrong.body.results.some((x) => /fini.?mini/i.test(x.name)), "no Fini-Mini for 'pini mini'");
+  const one = (await call("/search?" + qs({ q: "fini mini noodles", limit: 20, ...NEAR }))).body.results.find((x) => x.family && Number(x.quantity) <= 100);
+  if (!one) return log("no single pack with a family in these chains");
+  const p = await call(`/products/${one.key}/prices?` + qs(NEAR));
+  log(`${one.name}: ${p.body.packs.map((x) => `${x.name} ${x.min_price} (${x.piece_price}/kom)`).join(" | ")}`);
+  assert.ok(p.body.packs.length > 0);
+});
+
+test("v1.3 several products at once, own chains only", async () => {
+  const keys = (await call("/search?" + qs({ q: "kava", limit: 3 }))).body.results.map((x) => x.key);
+  const r = await call("/products?" + qs({ keys: keys.join(","), ...NEAR, chains: "konzum" }));
+  assert.equal(r.res.status, 200);
+  assert.equal(r.body.products.length, keys.length);
+  for (const p of r.body.products) assert.ok(p.chains.every((c) => c === "konzum"));
+});

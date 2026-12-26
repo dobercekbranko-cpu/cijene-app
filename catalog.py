@@ -76,6 +76,7 @@ FIRST = [
     ("meso", r"svinj[a-z.]* koz"),
     ("kuhinja", r"salic[ae]_"),
     ("alat", r"lancol|top oil|svrdl"),
+    ("pokloni", r"jaj[ae] .*(deko|sarena|u boji|kosar|pvc|plasti|drven|stirop|visec|ukras|figur|set_)|set .*jaj[ae]_", "cokol|kinder|majon"),
     ("meso", r"(svinj|sjecen|junec|prasec|janj)[a-z.]* lopatic|lopatic[ae] (svi|sjec|jun|jan|bk|b\.?k|bez k)"),
     ("tijelo", r"past[ae] za (pranje )?ruk"),
     ("rublje", r"omeksiv"),

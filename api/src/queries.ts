@@ -429,19 +429,26 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
         FROM cand c JOIN price_variants e ON e.item_id = c.item_id
       )`;
   const rows = await sql`
-    WITH hits AS (
-      SELECT ci.id, ci.product_id, ci.name, ci.brand, ci.quantity, ci.unit,
+    -- A common word is in tens of thousands of names: the slow tests below run only on the names of
+    -- the products that most chains sell (food first, then names that start with the word, short ones).
+    WITH common AS MATERIALIZED (
+      SELECT ci.*, op.chains_n, op.cat
+      FROM chain_items ci LEFT JOIN products op ON op.id = ci.product_id
+      WHERE ${conds} ${inChains}
+      ORDER BY coalesce(op.cat >= ${FIRST_NON_FOOD}, false), coalesce(op.chains_n, 1) + CASE WHEN ${startsSql} THEN 1 ELSE 0 END DESC,
+               length(ci.search_name), ci.id
+      LIMIT 3000
+    ),
+    hits AS (
+      SELECT ci.id, ci.product_id, ci.name, ci.brand, ci.quantity, ci.unit, coalesce(ci.chains_n, 1) AS chains_n,
              ${startsSql} AS starts,
              similarity(ci.search_name, ${full}) AS sim,
-             (coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
+             coalesce(ci.cat >= ${FIRST_NON_FOOD}, coalesce(ci.category = ANY(${NON_FOOD_CATEGORIES}::text[]), false)
               OR ci.search_name ~ ${NON_FOOD_WORDS}) AS nonfood,
              coalesce((${whole} AND (ci.search_name LIKE ${likeEscape(stems[0]) + "%"} OR NOT ${afterSmall})) ${otherGood}, false) AS good,
              ${flavour} AS flavour,
              (NOT ${startsSql} AND ${afterSmall}) AS minor
-      FROM chain_items ci
-      WHERE ${conds} ${inChains}
-      ORDER BY nonfood, good DESC, starts DESC, sim DESC, ci.id
-      LIMIT 400
+      FROM common ci
     ),
     -- k > 0: products.id; k < 0: a chain item not matched to a product yet (-chain_items.id)
     grouped AS (
@@ -452,6 +459,8 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
              (array_agg(quantity ORDER BY id))[1] AS hit_quantity,
              (array_agg(unit ORDER BY id))[1] AS hit_unit
       FROM hits GROUP BY 1
+      ORDER BY bool_or(nonfood), 2 DESC, max(sim) + 0.25 * max(chains_n) + CASE WHEN bool_or(starts) THEN 0.15 ELSE 0 END DESC, 1
+      LIMIT ${limit + 150}
     ),
     -- Everyday products first: each extra chain selling the product adds 0.25, so milk sold by
     -- all four chains comes before a one-chain "MLIJEKO 0,1" whose name merely matches better.
@@ -474,7 +483,7 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
                        OR search_name ~ ${NON_FOOD_WORDS}) AS nonfood,
                bool_or(${flavourAny}) AS flavour,
                -- any chain's name says "s alpskim mlijekom": an ingredient, even if that name
-               -- was not among the first 400 hits
+               -- was not among the hits
                bool_or(search_name ~ ${afterSmallRe} AND search_name NOT LIKE ${likeEscape(stems[0]) + "%"}) AS minor
         FROM chain_items WHERE product_id = g.k AND g.k > 0
       ) nc ON true
@@ -519,7 +528,8 @@ async function searchExactly(sql: Sql, words: string[], chains: string[] | null,
     LEFT JOIN price_range pr ON pr.k = k.k
     LEFT JOIN products p ON p.id = k.k
     ${productJoins(sql)}
-    ORDER BY s.place, s.own, k.k`;
+    ORDER BY s.place, s.own, k.k
+    LIMIT ${limit}`;
   return rows.map((r: any) => {
       const base =
         r.k > 0

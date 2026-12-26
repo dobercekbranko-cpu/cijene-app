@@ -223,7 +223,7 @@ function Nearby({ tries }: { tries: number }) {
         {n > 0 ? (
           <>
             Uspoređujemo službene cijene {chains} {plural(chains, 'lanca', 'lanca', 'lanaca')}{near?.stores ? '' : ` u krugu od ${near?.radius_km} km`}
-            {meta && <>, objavljene {formatDateLong(meta.latest_price_date)}</>}.{' '}
+            {meta ? <>, objavljene {formatDateLong(meta.latest_price_date)}</> : '.'}{' '}
             <Link to="/karta" className="font-semibold text-sea underline underline-offset-4">
               Pogledajte kartu
             </Link>
