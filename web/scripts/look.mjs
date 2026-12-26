@@ -19,6 +19,7 @@ async function run(width, prefix) {
   const look = async (name, full = true) => {
     // What a screen reader says on this screen, in its order; read by a person.
     if (process.env.WORDS_IN_LOG && prefix === 'telefon') {
+      await page.getByText('Učitavam…').first().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
       const open = page.locator('dialog[open]')
       const words = await ((await open.count()) ? open.first() : page.locator('body')).ariaSnapshot()
       console.log(words.split('\n').map((l) => `words ${name} ${l}`).join('\n'))

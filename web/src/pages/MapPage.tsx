@@ -62,6 +62,8 @@ export default function MapPage() {
         zoom: 13,
         attributionControl: { compact: false },
         cooperativeGestures: false,
+        // The map's own words, which only a screen reader or a pointer over the button brings up.
+        locale: { 'Map.Title': 'Karta', 'NavigationControl.ZoomIn': 'Približi', 'NavigationControl.ZoomOut': 'Udalji' },
       })
     } catch {
       setMapError('device') // no WebGL: old phone, or graphics switched off in the browser

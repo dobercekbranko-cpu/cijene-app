@@ -1,10 +1,9 @@
-const eur = new Intl.NumberFormat('hr-HR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const num = new Intl.NumberFormat('hr-HR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const km = new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 1 })
 
-/** "1,29 €" */
+/** "1,29 €". The sign is written here: some phones would say "1,29 EUR". */
 export function formatEur(n: number): string {
-  return eur.format(n)
+  return `${num.format(n)}\u00a0€`
 }
 
 /** "1,29" (no currency sign, for the big tag where € is drawn separately) */

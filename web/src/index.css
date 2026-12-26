@@ -83,6 +83,7 @@ body {
   font-family: var(--font-sans);
   line-height: 1.45;
   overflow-wrap: break-word; /* very long names on a narrow phone */
+  text-wrap: pretty; /* no lone "l" of "1 l" on a line of its own */
   text-rendering: optimizeLegibility;
 }
 

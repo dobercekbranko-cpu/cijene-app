@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { plural } from '../lib/format'
 import { Link, useNavigate } from 'react-router'
 import { useApp } from '../state/AppState'
 import { findTowns } from '../lib/towns'
@@ -190,7 +191,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
             max={RADIUS_MAX_KM}
             step={1}
             value={radius}
-            aria-valuetext={`${radius} kilometara`}
+            aria-valuetext={`${radius} ${plural(radius, 'kilometar', 'kilometra', 'kilometara')}`}
             onChange={(e) => setKm(Number(e.target.value))}
             className="mt-2 h-11 w-full"
           />

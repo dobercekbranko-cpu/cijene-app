@@ -138,7 +138,7 @@ function Tab({ to, label, icon, badge, end }: { to: string; label: string; icon:
   )
 }
 
-const ic = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+const ic = { 'aria-hidden': true, width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
 const SearchIcon = () => (
   <svg {...ic}>
     <circle cx="11" cy="11" r="6.5" />
