@@ -61,14 +61,15 @@ def street_only(address):
     return s if s != address and re.search(rf"[{LOWER}{UPPER}]{{3}}", s) else None
 
 
-def search(params, user_agent):
-    q = {"format": "json", "limit": 1, "countrycodes": "hr", "addressdetails": 1, **params}
+def search(params, user_agent, limit=1):
+    """The hits for a query, best first (an empty list when there are none)."""
+    q = {"format": "json", "limit": limit, "countrycodes": "hr", "addressdetails": 1, **params}
     url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(q)
     req = urllib.request.Request(url, headers={"User-Agent": user_agent})
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = json.load(resp)
     time.sleep(PAUSE)
-    return data[0] if data else None
+    return data
 
 
 def plausible(hit, zipcode):
@@ -76,6 +77,20 @@ def plausible(hit, zipcode):
     pc = (hit.get("address") or {}).get("postcode", "")
     z = (zipcode or "").strip()
     return not (pc[:2].isdigit() and z[:2].isdigit() and pc[:2] != z[:2])
+
+
+# Parts of a town: "Gradec" is a quarter of Zagreb, and also a village of its own near Vrbovec.
+TOWN_PARTS = {"suburb", "quarter", "neighbourhood", "city_block", "borough", "city_district"}
+
+
+def best_town(hits, zipcode):
+    """The town a shop's city means: the one with its postcode, else a place of its own before a
+    part of another town."""
+    def rank(hit):
+        pc = (hit.get("address") or {}).get("postcode", "")
+        return (pc != zipcode, hit.get("addresstype") in TOWN_PARTS)
+    hits = [h for h in hits if plausible(h, zipcode)]
+    return min(hits, key=rank) if hits else None
 
 
 def find(address, city, zipcode, user_agent):
@@ -89,7 +104,8 @@ def find(address, city, zipcode, user_agent):
     attempts = [({"street": a, "city": city, "postalcode": zipcode}, "address"),
                 ({"q": f"{a}, {town}"}, "address"),
                 ({"q": f"{bare}, {town}"}, "address")]
-    if st:
+    # "Gradec 134" in Gradec: a village without street names, so there is no street to look for.
+    if st and st.lower() != city.lower():
         attempts.append(({"street": st, "city": city}, "street"))
         attempts.append(({"q": f"{st}, {town}"}, "street"))
     attempts.append(({"city": city, "postalcode": zipcode}, "town"))
@@ -104,8 +120,11 @@ def find(address, city, zipcode, user_agent):
         if not params or key in tried or (wanted != "town" and not a):
             continue
         tried.add(key)
-        hit = search(params, user_agent)
-        if not hit or not plausible(hit, zipcode):
+        if wanted == "town":
+            hit = best_town(search(params, user_agent, 5), zipcode)
+        else:
+            hit = next((h for h in search(params, user_agent) if plausible(h, zipcode)), None)
+        if not hit:
             continue
         details = hit.get("address") or {}
         level = ("address" if "house_number" in details else "street" if "road" in details
@@ -139,7 +158,9 @@ def main():
             """SELECT id, address, city, zipcode FROM stores
                WHERE coalesce(address, '') <> ''
                  AND ((location IS NULL AND (geocode_tried IS NULL OR geocode_level IS NULL))
-                      OR (geocode_level IN ('none', 'town') AND geocode_tried < %s::date - %s))
+                      OR ((geocode_level IN ('none', 'town')
+                           OR (geocode_level = 'street' AND starts_with(lower(address), lower(city) || ' ')
+                               AND substr(address, length(city) + 2) ~ '^[0-9]+[A-Za-z]?$')) AND geocode_tried < %s::date - %s))
                ORDER BY geocode_tried NULLS FIRST, id LIMIT %s""",
             (today, RETRY_DAYS, limit)).fetchall()
         print(f"{len(rows)} stores to look up")

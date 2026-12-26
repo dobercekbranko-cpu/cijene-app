@@ -8,7 +8,7 @@ const upperFirst = (s: string) => s.replace(/\p{L}/u, (c) => c.toUpperCase());
 
 /** Written in capitals: enough letters to tell, and at most one in ten is small ("1 l", "x"). */
 function shouting(s: string, atLeast = 4): boolean {
-  const letters = [...s.replace(/\d ?(kom|kg|dag|gr|g|ml|dl|cl|l|cm|mm)(?![\p{L}\d])/giu, "")].filter((c) => LETTER.test(c));
+  const letters = [...s.replace(/\d ?(kom|kg|dag|gr|g|ml|dl|cl|l|cm|mm|sl|-sl|-?sloj[a-z]*)(?![\p{L}\d])/giu, "")].filter((c) => LETTER.test(c));
   if (letters.length < atLeast) return false;
   const small = letters.filter((c) => c !== c.toUpperCase()).length;
   return small / letters.length <= 0.1;
@@ -20,7 +20,7 @@ const KEEP = new Set(["UHT", "LED", "USB", "TV", "XL", "XXL", "XXXL", "UV", "SPF
 // ("Juha Fini Mini ... PODRAVKA" has the brand Fini Mini). Only words that mean nothing else.
 const MAKERS = new Set(
   ("podravka vindija dukat ledo kras zvijezda franck gavrilovic pivac belje cekin zott alpro milka nestle maggi barilla nivea dove rexona " +
-    "colgate palmolive pampers ariel persil faks ornel saponia violeta zewa somat domestos cedevita jamnica cetina juicy vindi " +
+    "paloma perfex aviko mccain colgate palmolive pampers ariel persil faks ornel saponia violeta zewa somat domestos cedevita jamnica cetina juicy vindi " +
     "fructal maraska badel zdenka meggle president philadelphia ferrero nutella kinder haribo oetker dolcela lino argeta koketa kandit " +
     "zvecevo koestlin barcaffe nescafe jacobs lavazza thomy heinz knorr vegeta kotanyi safram naturavita agristar becutan " +
     "garnier loreal schauma syoss gliss pantene elseve gillette whiskas felix friskies pedigree orbit pringles chio lorenz kviki " +

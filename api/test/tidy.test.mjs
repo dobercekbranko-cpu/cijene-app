@@ -17,6 +17,7 @@ test("product names", () => {
     ["Krema za sunčanje ZF30 200ml", "Krema za sunčanje ZF30 200 ml"],
     ["KREMA NIVEA SUN ZF30", "Krema Nivea sun ZF30"],
     ["JUHA FINI MINI KOKOŠJI NOODLES 75 g PODRAVKA", "Juha Fini Mini kokošji noodles 75 g Podravka", "FINI MINI"],
+    ["PAPIR TOALETNI PERFEX KAMILICA 3-sloj 8+2", "Papir toaletni Perfex kamilica 3-sloj 8+2"],
     ["JAJA S VEZICAMA - SET 6 kom", "Jaja s vezicama - set 6 kom"],
     ["ADVENT.KALEN.BONNE MAMAN 675G", "Advent. kalen. Bonne Maman 675 g", "BONNE MAMAN"],
     ["MLIJEKO UHT 2,8% S BUDGET 1L", "Mlijeko UHT 2,8% S Budget 1 l", "S-BUDGET"],

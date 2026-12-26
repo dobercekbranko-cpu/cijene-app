@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distanceFromYou, formatDistance, formatSize, sizeNote } from './format'
+import { distanceFromYou, formatDistance, formatSize, sizeNote, unitPriceText } from './format'
 
 describe('distance wording', () => {
   it('gives a real distance for stores with a known address', () => {
@@ -23,5 +23,15 @@ describe('pack sizes', () => {
     expect(sizeNote('Vino 0,75 l', '750 ml')).toBe('')
     expect(sizeNote('Kruh', 'po kg')).toBe(' (po kg)')
     expect(sizeNote('Mlijeko', '1 l')).toBe(' (1 l)')
+  })
+})
+
+describe('unit prices in lists', () => {
+  it('works out the kilo, litre or piece, and says nothing for whole ones', () => {
+    expect(unitPriceText(2.69, '500', 'g')).toMatch(/^5,38\s€ po kg$/)
+    expect(unitPriceText(3, '1.5', 'l')).toMatch(/^2,00\s€ po litri$/)
+    expect(unitPriceText(2.5, '10', 'kom')).toMatch(/^0,25\s€ po komadu$/)
+    expect(unitPriceText(3.39, '1', 'kg')).toBeNull()
+    expect(unitPriceText(3.39, null, 'kg')).toBeNull()
   })
 })

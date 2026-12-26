@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
-import { formatDateLong, formatEur, formatSize, plural, sizeNote } from '../lib/format'
+import { formatDateLong, formatEur, formatSize, plural, sizeNote, unitPriceText } from '../lib/format'
 import { ChainName, ErrorNote, PageTitle, PriceFigure, ShelfTag, Spinner } from '../components/bits'
 import { AddButton } from '../components/AddButton'
 import { useAddToBasket } from '../components/AddToBasket'
@@ -323,10 +323,12 @@ function ResultRow({ r, onAdd }: { r: SearchResult; onAdd: ReturnType<typeof use
               {r.chains.length} {plural(r.chains.length, 'lanac', 'lanca', 'lanaca')}, dalje od vas
             </span>
           )}
-          {perPiece(r.min_price, r.pack_count) && (
+          {perPiece(r.min_price, r.pack_count) ? (
             <span className="num text-sm font-semibold">
               Pakiranje od {r.pack_count} kom, {perPiece(r.min_price, r.pack_count)}
             </span>
+          ) : (
+            unitPriceText(r.min_price, r.quantity, r.unit) && <span className="num text-sm text-ink-soft">{unitPriceText(r.min_price, r.quantity, r.unit)}</span>
           )}
         </span>
       </Link>

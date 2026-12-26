@@ -83,3 +83,13 @@ export function unitPerLabel(per: 'kg' | 'l' | 'kom' | null | undefined, packUni
   if (p === 'kom') return 'po komadu'
   return 'po jedinici'
 }
+
+const PER_BASE: Record<string, [number, 'kg' | 'l' | 'kom']> = { g: [1000, 'kg'], kg: [1, 'kg'], ml: [1000, 'l'], dl: [10, 'l'], l: [1, 'l'], kom: [1, 'kom'] }
+
+/** "5,38 € po kg" from a pack's price and size; null when the pack is one kilo, litre or piece. */
+export function unitPriceText(price: number | null, quantity: string | null, unit: string | null): string | null {
+  const size = Number((quantity ?? '').replace(',', '.'))
+  const base = PER_BASE[unit ?? '']
+  if (price == null || !base || !(size > 0) || size === base[0]) return null
+  return `${formatEur(Math.round((price / size) * base[0] * 100) / 100)} ${unitPerLabel(base[1])}`
+}

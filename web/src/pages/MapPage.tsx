@@ -161,12 +161,12 @@ export default function MapPage() {
       <div className="relative -mx-4 overflow-hidden border-y border-line bg-sea-wash">
         <div
           ref={box}
-          className={`h-[46vh] min-h-72 w-full ${picking ? 'cursor-crosshair' : ''}`}
+          className={mapError === 'device' ? 'hidden' : `h-[46vh] min-h-72 w-full ${picking ? 'cursor-crosshair' : ''}`}
           role="region"
           aria-label="Karta trgovina. Isti popis trgovina nalazi se ispod karte."
         />
         {mapError && (
-          <p className="absolute inset-x-3 bottom-10 rounded-lg bg-card p-3 text-sm shadow">
+          <p className={mapError === 'device' ? 'px-4 py-3' : 'absolute inset-x-3 bottom-10 rounded-lg bg-card p-3 text-sm shadow'}>
             {mapError === 'offline'
               ? 'Karta se trenutno ne može učitati. Provjerite internet; popis trgovina ispod radi i bez nje.'
               : 'Ovaj preglednik ne može nacrtati kartu. Sve trgovine su na popisu ispod.'}
@@ -177,13 +177,13 @@ export default function MapPage() {
       <div aria-live="polite" className="-mt-4">
         {chosen ? (
           <ul aria-label="Odabrana trgovina" className="-mx-4 border-b border-line bg-card">
-            <StoreItem s={chosen} />
+            <StoreItem s={chosen} week />
           </ul>
-        ) : (
+        ) : mapError === 'device' ? null : (
           <p className="pt-2 text-sm text-ink-soft">Pritisnite oznaku na karti za adresu i upute.</p>
         )}
       </div>
-      {stores.some((s) => s.location_precision === 'town') && (
+      {mapError !== 'device' && stores.some((s) => s.location_precision === 'town') && (
         <p className="-mt-2 flex items-center gap-1.5 text-sm text-ink-soft">
           <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-full border-2 border-dashed border-ink-soft" />
           Isprekidani rub: znamo samo grad, ne i točno mjesto.
@@ -200,7 +200,7 @@ export default function MapPage() {
           {stores.length === 0 && <p className="text-ink-soft">Nema trgovina u ovom krugu. Povećajte udaljenost pritiskom na lokaciju na vrhu ekrana.</p>}
           <ul className="band-list divide-y divide-line">
             {(showAll ? stores : stores.slice(0, SHOWN)).map((s) => (
-              <StoreItem key={s.id} s={s} onShow={() => {
+              <StoreItem key={s.id} s={s} onShow={mapError === 'device' ? undefined : () => {
                 setActive(s.id)
                 map.current?.flyTo({ center: [s.lon, s.lat], zoom: 15 })
                 box.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -222,7 +222,7 @@ export default function MapPage() {
   )
 }
 
-function StoreItem({ s, onShow }: { s: Store; onShow?: () => void }) {
+function StoreItem({ s, onShow, week = false }: { s: Store; onShow?: () => void; week?: boolean }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
@@ -237,7 +237,7 @@ function StoreItem({ s, onShow }: { s: Store; onShow?: () => void }) {
           {', cjenik: '}
           <PublishedOn date={s.price_date} />
         </p>
-        <OpenHours hours={s.hours} week={!onShow} />
+        <OpenHours hours={s.hours} week={week} />
       </div>
       <div className="flex shrink-0 flex-col items-stretch gap-1.5">
       <a
