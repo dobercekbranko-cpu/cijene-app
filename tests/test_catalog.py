@@ -32,6 +32,18 @@ class Categories(unittest.TestCase):
                 ("Svježa jaja M 10/1", "jaja"), ("Pileća juha 60 g", "juhe"), ("Pileći file", "piletina"), ("LED pahuljice", "igracke"), ("Zobene pahuljice 500 g", "pahuljice"), ("Pivo svijetlo 0,5 l", "pivo")):
             self.assertEqual(c.category([item("spar", name)]), want, name)
 
+    def test_words_that_mean_something_else(self):
+        """Real names that once stood in the wrong department."""
+        for name, want in (
+                ("Kore za baklavu 400 g Rama", "smrznuta-jela"), ("Mix za salate 100g Natura Marjan voće", "orasasti"), ("Kiwi Go Blueberry ice 20 mg", "duhan"),
+                ("Mirisni borić kokos Wunder baum", "alat"), ("Čokolada Milky Way 21,5g", "cokolada"), ("Zamjensko mlijeko Nan 2 800 g", "djecja-hrana"),
+                ("Bat za meso drveni", "kuhinja"), ("Tomi Cat 400g teletina", "macke"), ("Lego Duplo vožnja do sladoleda", "igracke"), ("Riža sushi 500g", "riza"),
+                ("Ulje za dvotaktne motore 100mL", "alat"), ("Brašno graham 1 kg", "brasno"), ("Štapići raka 250 g", "riba"), ("Servis za jelo 18 kom", "kuhinja"),
+                ("Kuglice bijele tirkiz 12/1", "igracke"), ("Lučice u vinskom octu 300g", "konzerve"), ("Špinat briketi 450g", "smrznuto-povrce"),
+                ("Hamburger rolani vac 1/2", "salame"), ("Kocke za potpalu 48/1", "alat"), ("Karte Uno Flex", "igracke"), ("Đurđica 40cm bijela", "vrt"),
+                ("Svinjska lopatica", "meso"), ("Set svrdla za drvo", "alat"), ("Pasta Zara 500g", "tjestenina"), ("Rajčica pasirana 500g", "umaci")):
+            self.assertEqual(c.category([item("spar", name)]), want, name)
+
     def test_eggs_and_what_only_looks_like_them(self):
         for name in ("Jaja", "JAJA S BUDGET L 10/1", "Gala Jaja iz podnog uzgoja", "Jaja 30 kom"):
             self.assertEqual(c.category([item("spar", name)]), "jaja", name)
