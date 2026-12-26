@@ -143,7 +143,7 @@ function WishedPrice({ f, now }: { f: Followed; now: number | null }) {
         Javi tek kad cijena bude ova ili manja
         <span className="sr-only">: {f.name}</span>
       </label>
-      <div className="mt-1 flex items-center gap-2">
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <input
           id={id}
           autoFocus

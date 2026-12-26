@@ -99,9 +99,9 @@ jobs:
           top | grep -q hr.cijene.app && { echo "::error::back does not leave the app"; bad=1; } || echo "ok: back leaves the app"
           a shell am start -W -n hr.cijene.app/.MainActivity > /dev/null; sees "to kupujete" "it opens again"
           # Following a product, and the phone's own check of its price.
-          route /proizvod/p:101; tap "Prati cijenu"; sees "Cijena se prati" "a product is followed"
+          route /proizvod/p:101; a shell input swipe 500 1500 500 1000 400; sleep 2; tap "Prati cijenu"; sees "Cijena se prati" "a product is followed"
           route /pracenje; sees "Javi mi kad pojeftini" "followed products open from outside"
-          tap "Uključi obavijesti"; shot dopustenje 2; tap Allow; sees "Isključi obavijesti" "notifications are on"; shot pracenje 1
+          tap "Uključi obavijesti"; shot dopustenje 2; tap "Allow\""; sees "Isključi obavijesti" "notifications are on"; shot pracenje 1
           a shell dumpsys jobscheduler hr.cijene.app | grep -m3 -E "PriceCheckService|PERIODIC|persisted" || true
           key HOME; a shell cmd jobscheduler run -f hr.cijene.app 4101; sleep 6
           cat "$RUNNER_TEMP/prices.log"
