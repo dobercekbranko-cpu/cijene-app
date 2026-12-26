@@ -64,6 +64,8 @@ export function tidyName(name: string | null, brand?: string | null): string | n
       s = s.replace(inName, (_m, ...gaps) => parts.map((w, i) => (i ? gaps[i - 1] : "") + w).join(""));
     }
   }
+  // "rinfuza" (sold loose), as the chains shorten it, says nothing next to "po kg".
+  s = s.replace(/(?<=\p{L}[\p{L} ]*) (rinf(uza)?|rfuz|rfz|rfs)\b\.?( kg\b)?/giu, "").trim() || s;
   s = trimZeros(s).replace(UNIT_AFTER_NUMBER, (_m, d, u) => `${d} ${u.toLowerCase() === "gr" ? "g" : u.toLowerCase()}`);
   return s;
 }
