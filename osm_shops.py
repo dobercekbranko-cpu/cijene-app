@@ -3,12 +3,17 @@
 
   python -I osm_shops.py                 one request to the Overpass service, then store what changed
   python -I osm_shops.py --if-due        the same, but only on Sundays or while no store has hours
-  python -I osm_shops.py --dry           print the counts, write nothing
+  python -I osm_shops.py --dry           print the counts and samples to check by hand, write nothing
   python -I osm_shops.py --file FILE     use a saved Overpass answer instead of asking (with or without --dry)
 
 Reads DATABASE_URL. The chains' price lists hold no opening hours; OpenStreetMap has them for many
-shops. A store gets hours only when the match is sure: its exact address is on our map, a shop of
-the same chain is within 150 m, and neither of the two has another candidate. Everything else is skipped.
+shops. A store gets hours only when it is sure which shop on the map it is. In this order (`match`):
+  address  the same street and house number in the same town;
+  near     our exact place and a shop of the chain within 150 m, clearly closer than any other;
+  street   we know only the street: the chain's one shop on that street, or right beside our point;
+  town     the chain has one store in the town, and the map one shop of the chain there.
+In each step neither of the two may have another candidate, and an address that says otherwise rules
+a shop out. A store we could place only by its street or town also gets the shop's exact place.
 
 stores.hours is the value as OpenStreetMap writes it ("Mo-Sa 07:00-21:00; Su off"), stores.hours_seen
 the day it was read there. Nothing is ever removed: hours that are not found again keep their old
@@ -21,12 +26,16 @@ import json
 import math
 import os
 import re
+import sys
 import time
 import unicodedata
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I leaves out the script's own folder
+from geocode_stores import clean_address  # noqa: E402
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 MIN_SHOPS = 1000        # Croatia has several thousand; fewer means a broken answer
@@ -100,6 +109,11 @@ class Place:
     lon: float
     hours: str | None = None
     id: int = 0
+    street: str = ""        # words of the street name, without "ulica"
+    number: str = ""        # "12a"
+    city: str = ""
+    zip: str = ""
+    level: str = "address"  # how exact our place of the store is: address, street, town, none
 
 
 def words(text):
@@ -119,6 +133,14 @@ def chain_of(tags):
     return code if tags.get("shop") in GROCERY | ALSO.get(code, set()) else None
 
 
+def address_parts(address):
+    """("ante starcevica", "12a") of "Ul. Ante Starčevića 12/A"; the number is empty when there is none."""
+    a = clean_address(address)
+    m = re.search(r"\s(\d+)\s*[/-]?\s*([A-Za-z]?)\s*(?:[-/,].*)?$", " " + a)
+    street = words((" " + a)[:m.start()] if m else a)
+    return " ".join(w for w in street.split() if w != "ulica"), (m.group(1) + m.group(2)).lower() if m else ""
+
+
 def from_osm(element):
     tags = element.get("tags") or {}
     code = chain_of(tags)
@@ -126,7 +148,9 @@ def from_osm(element):
     if not code or "lat" not in at or "lon" not in at:
         return None
     hours = " ".join(tags.get("opening_hours", "").split())
-    return Place(code, at["lat"], at["lon"], hours if 0 < len(hours) <= MAX_LENGTH else None)
+    street, number = address_parts(f'{tags.get("addr:street") or tags.get("addr:place") or ""} {tags.get("addr:housenumber") or ""}')
+    return Place(code, at["lat"], at["lon"], hours if 0 < len(hours) <= MAX_LENGTH else None, street=street, number=number,
+                 city=words(tags.get("addr:city")), zip=(tags.get("addr:postcode") or "").strip())
 
 
 def metres(a, b):
@@ -142,16 +166,55 @@ def one_per_spot(shops):
     for s in shops:
         i = next((i for i, o in enumerate(out) if o.chain == s.chain and metres(o, s) < SAME_SPOT), None)
         if i is None:
-            out.append(s)
+            out.append(replace(s))
             answers.append({s.hours} - {None})
         else:
             answers[i] |= {s.hours} - {None}
+            for part in ("street", "number", "city", "zip"):     # the address may stand on either of them
+                if not getattr(out[i], part):
+                    setattr(out[i], part, getattr(s, part))
     # Two different answers for one shop are no answer.
-    return [Place(o.chain, o.lat, o.lon, a.pop() if len(a) == 1 else None) for o, a in zip(out, answers)]
+    return [replace(o, hours=a.pop() if len(a) == 1 else None) for o, a in zip(out, answers)]
+
+
+def same_street(a, b):
+    """"starcevica" and "ante starcevica" are one street: the shorter name leaves out only first words."""
+    x, y = sorted((a.split(), b.split()), key=len)
+    return bool(x) and y[-len(x):] == x and (len(x) == len(y) or len(x[-1]) > 4)
+
+
+def same_town(s, o, near):
+    """The shop's own town when it has one, else the distance from our place of the store."""
+    if o.city or o.zip:
+        if (o.zip and s.zip and o.zip == s.zip) or (o.city and o.city == s.city):
+            return True
+        if o.city and s.city and o.city != s.city and not (o.zip and o.zip == s.zip):
+            return False
+    return s.lat is not None and metres(s, o) <= near
+
+
+def says_otherwise(s, o):
+    """The shop's address on the map is another one than the store's in the price list."""
+    if not s.street or not o.street:
+        return False
+    return not same_street(s.street, o.street) or bool(s.number and o.number and s.number != o.number)
+
+
+def clearly_first(distances):
+    """The place of the smallest distance, when no other comes close to it."""
+    order = sorted(range(len(distances)), key=distances.__getitem__)
+    if len(order) > 1 and distances[order[1]] < max(2 * distances[order[0]], distances[order[0]] + 60):
+        return None
+    return order[0] if order else None
 
 
 def match(stores, shops):
-    """{store id: shop on the map} where each is the only one within NEAR of the other."""
+    """{store id: shop on the map}, see the top of this file."""
+    return {i: o for i, (o, _) in match_how(stores, shops).items()}
+
+
+def match_how(stores, shops):
+    """{store id: (shop on the map, the step that found it)}."""
     by_chain = defaultdict(lambda: ([], []))
     for s in stores:
         by_chain[s.chain][0].append(s)
@@ -160,15 +223,41 @@ def match(stores, shops):
     result = {}
     for mine, theirs in by_chain.values():
         theirs = one_per_spot(theirs)
-        left, right = defaultdict(list), defaultdict(list)
-        for i, s in enumerate(mine):
-            for j, o in enumerate(theirs):
-                if metres(s, o) <= NEAR:
-                    left[i].append(j)
-                    right[j].append(i)
-        for i, js in left.items():
-            if len(js) == 1 and len(right[js[0]]) == 1:
-                result[mine[i].id] = theirs[js[0]]
+        towns = Counter(s.city for s in mine)
+        left, free = dict(enumerate(mine)), dict(enumerate(theirs))
+
+        def step(how, fits):
+            """Join every pair that fits when neither of the two fits another."""
+            pairs = [(i, j) for i, s in left.items() for j, o in free.items() if fits(s, o)]
+            of_store, of_shop = Counter(i for i, _ in pairs), Counter(j for _, j in pairs)
+            for i, j in pairs:
+                if of_store[i] == 1 and of_shop[j] == 1:
+                    result[mine[i].id] = (theirs[j], how)
+                    del left[i], free[j]
+
+        def alone(s, o, metres_around):
+            """No other store and no other shop of the chain around the shop that is still without a pair."""
+            return (not any(x is not s and x.lat is not None and metres(x, o) <= metres_around for x in left.values())
+                    and not any(x is not o and metres(x, o) <= metres_around for x in free.values()))
+
+        step("address", lambda s, o: s.number and s.number == o.number and same_street(s.street, o.street) and same_town(s, o, 5000))
+
+        def closest(s, o):
+            if s.level != "address" or s.lat is None or metres(s, o) > NEAR or (metres(s, o) > 60 and says_otherwise(s, o)):
+                return False
+            others = [x for x in free.values() if metres(s, x) <= 2 * NEAR + 60]
+            rivals = [x for x in left.values() if x.level == "address" and x.lat is not None and metres(x, o) <= 2 * NEAR + 60]
+            first, back = clearly_first([metres(s, x) for x in others]), clearly_first([metres(x, o) for x in rivals])
+            return first is not None and others[first] is o and back is not None and rivals[back] is s
+        step("near", closest)
+
+        step("street", lambda s, o: s.level != "address" and o.street and same_street(s.street, o.street)
+             and not says_otherwise(s, o) and same_town(s, o, 2500))
+        step("street", lambda s, o: s.level == "street" and s.lat is not None and not o.street
+             and metres(s, o) <= 400 and alone(s, o, 1000))
+        step("town", lambda s, o: s.lat is not None and s.city and towns[s.city] == 1 and not says_otherwise(s, o)
+             and (not o.city or o.city == s.city or o.zip == s.zip)
+             and metres(s, o) <= (600 if s.level == "address" else 2500) and alone(s, o, 4000))
     return result
 
 
@@ -185,13 +274,19 @@ def changes(rows, found, today):
 # ------------------------------------------------------------------ database
 
 def read_stores(conn):
-    """Stores with an exact place, still in the price lists: (id, chain, lat, lon, hours, hours_seen)."""
+    """Stores still in the price lists: (id, chain, lat, lon, hours, hours_seen, address, city, zipcode, level)."""
     return conn.execute("""
-        SELECT id, chain_code, ST_Y(location::geometry)::float8, ST_X(location::geometry)::float8, hours, hours_seen
+        SELECT id, chain_code, ST_Y(location::geometry)::float8, ST_X(location::geometry)::float8, hours, hours_seen,
+               address, city, zipcode, coalesce(geocode_level, CASE WHEN location IS NULL THEN 'none' ELSE 'address' END)
         FROM (SELECT *, max(last_seen) OVER (PARTITION BY chain_code) AS newest FROM stores) s
-        WHERE location IS NOT NULL AND coalesce(geocode_level, 'address') = 'address'
-          AND (last_seen IS NULL OR last_seen >= newest - 30)
+        WHERE last_seen IS NULL OR last_seen >= newest - 30
         ORDER BY id""").fetchall()
+
+
+def store_of(row):
+    id, chain, lat, lon, _, _, address, city, zipcode, level = row
+    street, number = address_parts(address)
+    return Place(chain, lat, lon, id=id, street=street, number=number, city=words(city), zip=(zipcode or "").strip(), level=level)
 
 
 def write(conn, new, today):
@@ -203,17 +298,51 @@ def write(conn, new, today):
     return done
 
 
-def report(stores, shops, found, new):
+def better_places(stores, found):
+    """[(id, lon, lat)]: stores known only by street or town, whose shop on the map is now known."""
+    return [(s.id, found[s.id].lon, found[s.id].lat) for s in stores if s.level != "address" and s.id in found]
+
+
+def write_places(conn, places, today):
+    done = conn.execute("""
+        UPDATE stores s SET location = ST_SetSRID(ST_MakePoint(n.lon, n.lat), 4326)::geography,
+                            geocode_level = 'address', geocode_tried = %s
+        FROM unnest(%s::int[], %s::float8[], %s::float8[]) AS n(id, lon, lat) WHERE s.id = n.id""",
+        (today, [p[0] for p in places], [p[1] for p in places], [p[2] for p in places])).rowcount
+    conn.commit()
+    return done
+
+
+def report(stores, shops, how, new, places):
     chain = {s.id: s.chain for s in stores}
-    total, on_map = Counter(chain.values()), Counter(o.chain for o in shops)
-    matched = Counter(chain[i] for i in found)
-    hours = Counter(chain[i] for i, o in found.items() if o.hours)
-    line = "{:<18}{:>8}{:>8}{:>9}{:>7}"
-    print(line.format("chain", "stores", "on map", "matched", "hours"))
+    total, on_map = Counter(chain.values()), Counter(o.chain for o in one_per_spot(shops))
+    listed = Counter(o.chain for o in shops if o.hours)
+    matched = Counter(chain[i] for i in how)
+    hours = Counter(chain[i] for i, (o, _) in how.items() if o.hours)
+    line = "{:<18}{:>8}{:>8}{:>12}{:>9}{:>7}"
+    print(line.format("chain", "stores", "on map", "with hours", "matched", "hours"))
     for c in sorted(total):
-        print(line.format(c, total[c], on_map[c], matched[c], hours[c]))
-    print(line.format("all", len(stores), len(shops), len(found), sum(hours.values())))
-    print(f"to write: {len(new)} stores with new, changed or renewed hours")
+        print(line.format(c, total[c], on_map[c], listed[c], matched[c], hours[c]))
+    print(line.format("all", len(stores), sum(on_map.values()), sum(listed.values()), len(how), sum(hours.values())))
+    print("found by:", ", ".join(f"{k} {v}" for k, v in Counter(h for _, h in how.values()).most_common()))
+    print(f"to write: {len(new)} stores with new, changed or renewed hours, {len(places)} with an exact place at last")
+
+
+def samples(rows, how, shops, elements, n=25):
+    """For checking by hand: some matches of every step, and names on the map that are no chain of ours."""
+    import random
+    random.seed(7)
+    by_id = {r[0]: r for r in rows}
+    for step in ("address", "near", "street", "town"):
+        ids = [i for i, (_, h) in how.items() if h == step]
+        print(f"== {step}: {len(ids)}")
+        for i in random.sample(ids, min(n, len(ids))):
+            r, o = by_id[i], how[i][0]
+            far = f"{metres(store_of(r), o):.0f} m" if r[2] is not None else "no place"
+            print(f"  {r[1]}: {r[6]}, {r[8]} {r[7]} [{r[9]}]  <>  {o.street or '-'} {o.number}, {o.zip} {o.city or '-'}  ({far})")
+    known = Counter(" ".join((e["tags"].get("name") or "?").split()) for e in elements
+                    if (e.get("tags") or {}).get("shop") in GROCERY and not chain_of(e["tags"]))
+    print("== shops on the map that are none of our chains:", ", ".join(f"{k} {v}" for k, v in known.most_common(80)))
 
 
 def warn(text):
@@ -240,18 +369,23 @@ def main():
                 data = json.load(f)
         else:
             data = fetch(os.environ.get("GEOCODER_USER_AGENT") or "cijene-demo")
-        shops = [s for s in map(from_osm, check_answer(data, a.min_shops)) if s]
+        elements = check_answer(data, a.min_shops)
+        shops = [s for s in map(from_osm, elements) if s]
     except (OSError, ValueError) as e:
         return warn(e)
 
     # Connected only now: the request can take minutes.
     with psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None) as conn:
         rows = read_stores(conn)
-        stores = [Place(r[1], r[2], r[3], id=r[0]) for r in rows]
-        found = match(stores, shops)
-        new = changes([(r[0], r[4], r[5]) for r in rows], found, today)
-        report(stores, shops, found, new)
-        print("nothing written (--dry)" if a.dry else f"written: {write(conn, new, today)}")
+        stores = [store_of(r) for r in rows]
+        how = match_how(stores, shops)
+        found = {i: o for i, (o, _) in how.items()}
+        new, places = changes([(r[0], r[4], r[5]) for r in rows], found, today), better_places(stores, found)
+        report(stores, shops, how, new, places)
+        if a.dry:
+            samples(rows, how, shops, elements)
+            return print("nothing written (--dry)")
+        print(f"written: hours of {write(conn, new, today)} stores, places of {write_places(conn, places, today)}")
 
 
 if __name__ == "__main__":

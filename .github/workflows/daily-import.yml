@@ -20,6 +20,11 @@ on:
         description: "Only names, categories, packs and groups, no prices (after a change to those rules)"
         type: boolean
         default: false
+      shops_only:
+        description: "Only opening hours and places from the map: 'try' shows what would change, 'write' stores it"
+        type: choice
+        options: ["no", "try", "write"]
+        default: "no"
       quick:
         description: "Leave the map places and photos to the next run (when chains are added one after another)"
         type: boolean
@@ -86,7 +91,7 @@ jobs:
         # prices, disappears from the recent archives, or the database passes 800 MB.
         # Chains that loaded fine stay loaded. The run's numbers go to the job summary and
         # to the import_runs / import_run_chains tables.
-        if: ${{ !inputs.archive_url && !inputs.clean_only && !inputs.match_only }}
+        if: ${{ !inputs.archive_url && !inputs.clean_only && !inputs.match_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
         run: |
           python -u import_cijene.py catch-up --cities "$CITIES" --chains "$CHAINS" --fallback-days 3 \
             --url-template "$ARCHIVE_URL_TEMPLATE" --max-minutes 100
@@ -105,24 +110,29 @@ jobs:
         # About 3 lookups per store at 1 per second (40 minutes at most). Only stores without a
         # place are looked up, so this takes time only in the days after a chain is added.
         # Runs even when the health check above failed, so new stores still get their place.
-        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only && !inputs.match_only }}
+        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only && !inputs.match_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
         run: python geocode_stores.py 800
 
       - name: Opening hours from OpenStreetMap (Sundays, or while there are none)
         # One request for all shops of Croatia, a few minutes at most. When the map service is
         # busy the stores keep the hours they have. Never fails the job. -I: the script reads
         # downloaded data and needs no other file of this folder.
-        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only && !inputs.match_only }}
+        if: ${{ !cancelled() && !inputs.quick && !inputs.clean_only && !inputs.match_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
         continue-on-error: true
         timeout-minutes: 12
         run: python -I osm_shops.py --if-due
+
+      - name: Opening hours and places from the map, started by hand
+        if: ${{ inputs.shops_only == 'try' || inputs.shops_only == 'write' }}
+        timeout-minutes: 15
+        run: python -I osm_shops.py ${{ inputs.shops_only == 'try' && '--dry' || '' }}
 
       - name: Match products, rebuild similar groups and look up photos
         # Only new or changed products are matched (about 30 s); names, categories, packs and groups
         # are worked out anew from all names (about 12 minutes); photos come from Open Food
         # Facts at most 1 request per second, up to 1,000 a day, stopping after 20 minutes
         # (their answers are often slow; the rest waits for the next day). -u shows progress live.
-        if: ${{ !cancelled() && !inputs.clean_only }}
+        if: ${{ !cancelled() && !inputs.clean_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
         timeout-minutes: 60
         run: |
           python -u match_products.py run --regroup

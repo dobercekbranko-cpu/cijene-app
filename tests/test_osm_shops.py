@@ -66,6 +66,43 @@ class Matching(unittest.TestCase):
         self.assertIsNone(o.from_osm(shop("Lidl", 0, "Mo 07:00-21:00; " * 10)).hours)
 
 
+def place(id, chain, address, city, zipcode, north=0.0, level="town"):
+    return o.store_of((id, chain, 45.8 + north * METRE, 15.97, None, None, address, city, zipcode, level))
+
+
+class ByAddress(unittest.TestCase):
+    H = "Mo-Sa 07:00-21:00"
+
+    def at(self, street, number, city="", north=0.0, name="Tommy", hours=H):
+        tags = {"addr:street": street, "addr:housenumber": number, "addr:city": city}
+        return shop(name, north, hours, **{k: v for k, v in tags.items() if v})
+
+    def test_address_parts(self):
+        for text, want in (("Ul. Ante Starčevića 12/A", ("ante starcevica", "12a")), ("A. Starčevića 12 a", ("starcevica", "12a")),
+                           ("Gradec 134", ("gradec", "134")), ("Trg bana Jelačića bb", ("trg bana jelacica", "")), ("", ("", ""))):
+            self.assertEqual(o.address_parts(text), want, text)
+
+    def test_same_address(self):
+        s = place(1, "tommy", "A. Starčevića 12", "SPLIT", "21000")
+        self.assertEqual(matched([s], self.at("Ulica Ante Starčevića", "12", "Split", 4000)), {1: self.H})
+        self.assertEqual(matched([s], self.at("Ulica Ante Starčevića", "14", "Split", 400)), {})
+        self.assertEqual(matched([s], self.at("Ulica Ante Starčevića", "12", "Solin", 400)), {})
+        self.assertEqual(matched([s], self.at("Ulica Ante Starčevića", "12", "", 9000)), {})
+
+    def test_only_shop_of_the_town(self):
+        s = place(1, "studenac", "Obala 3", "Postira", "21410")
+        one, two = shop("Studenac", 900, self.H), shop("Studenac", -900, self.H)
+        self.assertEqual(matched([s], one), {1: self.H})
+        self.assertEqual(matched([s], one, two), {})
+        self.assertEqual(matched([s, place(2, "studenac", "Riva 1", "Postira", "21410")], one), {})
+        self.assertEqual(matched([s], self.at("Vukovarska", "9", "", 900, "Studenac")), {})
+
+    def test_exact_place(self):
+        s = [place(1, "tommy", "Riva 1", "Bol", "21420"), place(2, "lidl", "Put 2", "Knin", "22300", level="address")]
+        found = {1: o.Place("tommy", 45.9, 16.0), 2: o.Place("lidl", 45.9, 16.0)}
+        self.assertEqual(o.better_places(s, found), [(1, 16.0, 45.9)])
+
+
 class Changes(unittest.TestCase):
     def test_only_what_changed(self):
         found = {i: o.Place("lidl", 0, 0, h) for i, h in ((1, "a"), (2, "b"), (3, "c"), (4, None), (6, "f"))}
