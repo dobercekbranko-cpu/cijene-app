@@ -43,7 +43,9 @@ class Categories(unittest.TestCase):
                 ("Hamburger rolani vac 1/2", "salame"), ("Kocke za potpalu 48/1", "alat"), ("Karte Uno Flex", "igracke"), ("Đurđica 40cm bijela", "vrt"),
                 ("Svinjska lopatica", "meso"), ("Set svrdla za drvo", "alat"), ("Pasta Zara 500g", "tjestenina"), ("Tube i krakovi 400 g", "riba"), ("WC Net kruti ulošci lime 4x34 g", "ciscenje"), ("Marlenka kuglice 235G", "peciva"), ("Rose 0,75 l", "vino"), ("Tuš crijevo 150cm", "alat"), ("Rajčica pasirana 500g", "umaci"),
                 ("Mini Bananko 120 g Kraš", "cokolada"), ("Suho grožđe Šafram 200 g", "orasasti"), ("Šljiva bez koštice sušena 500 g Marjan Voće", "orasasti"), ("Annyer Complete N54 kestenjasta", "kosa"),
-                ("Adria lokum naranča 180 g", "bomboni"), ("Rogač mljeveni 200 g", "brasno"), ("Footbal mix yummy 400 g", "orasasti"), ("Jabuka crvena 2 kg", "voce"), ("Limun 500 g", "voce")):
+                ("Adria lokum naranča 180 g", "bomboni"), ("Rogač mljeveni 200 g", "brasno"), ("Footbal mix yummy 400 g", "orasasti"), ("Badel prima brand 35% 1 l", "zestoka"), ("Badem jezgra 100g Natura", "orasasti"), ("Grašak 400 g SM Bakina kuhinja", "smrznuto-povrce"), ("Lignja pacifička kolutovi 400 g Frozy", "riba"),
+                ("Tuna u maslinovom ulju 160 g", "riblje-konzerve"), ("Kreker croco pizza 100g", "grickalice"), ("Det Čarli kamilica 450ml", "posude"), ("Torta rođendanska 1000 g Ledo", "sladoled"),
+                ("Hrana za mačke piletina 100 g", "macke"), ("Kukuruzna krupica 1kg", "brasno"), ("Štapići riblji panirani 300 g Ledo", "riba"), ("Jabuka crvena 2 kg", "voce"), ("Limun 500 g", "voce")):
             self.assertEqual(c.category([item("spar", name)]), want, name)
 
     def test_eggs_and_what_only_looks_like_them(self):

@@ -24,6 +24,12 @@ weak signal with what it has already loaded, and the same code is the Android ap
 - **Podijeli popis**: the shopping list as a link; the list is inside the link, nothing is stored online.
 - **Karta** (map): nearby stores on an OpenStreetMap map; a dashed pin means the store's location
   is only known to the town. The same list sits under the map for screen readers.
+- **Praćeni proizvodi** (followed): what got cheaper since following, a wished price, and "Javi mi kad pojeftini".
+  The device itself checks the prices, with no account: in the Android app a small job of the phone
+  (`android-java/`), in Chrome with the app on the home screen `public/price-alerts.js`. Other browsers show
+  the news on the first screen. The rule is `src/lib/priceNews.ts`; the Java copy is tested with the same rows
+  (`priceNews.cases.txt`).
+- **Letci i gorivo**: links to the chains' official leaflets and to the ministry's fuel price search.
 - **Moji podaci** (my data): the "data lives only on this device" note, Google sign-in (coming
   soon, button disabled), install button, where prices come from, and deleting local data.
 - Every price shows its publication date; the footer always says "Podaci: Cijene.dev".

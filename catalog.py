@@ -68,19 +68,69 @@ CAT_CODE = {i: code for i, _, code, _ in CATEGORIES}
 #          They are also flavours, patterns and colours, so names with centimetres and the like are left out.
 # Each line: category, alternatives separated by "|", and what must not be in the name. Every
 # alternative starts at the start of a word, or anywhere when it begins with "~". "_" is a word's end.
+# Found by reading what a shopper sees first in every category; tried before all other lists.
+SEEN = [
+    ("psi", r"hrana (za )?ps[ei]_|poslastica za pse"),
+    ("macke", r"hrana (za )?mack"),
+    ("pokloni", r"(poklon|prigodni) (.* )?paket|pokl?[a-z.]* pak"),
+    ("maslac", r"namaz (margo|rama|omegol)|margo_"),
+    ("kava", r"kava gloria|gloria (mlj|kava)"),
+    ("grickalice", r"flips|kreker(?! vk)|brusc?het|bake rolls|cipi_? cips|kviki|elephant|~trajno slano|bigsters|goldfish", "lino baby|papig|hrck|zamor|kunic|poklon"),
+    ("sladoled", r"slad[a-z.]* ledo|ledo slad|(torta|sladoledn)[a-z]* .*ledo|ledo torta"),
+    ("tjestenina", r"ribana kas|marodi"),
+    ("jogurt", r"yoshake|kefir|jog[a-z.]* .*(sensia|lgg|dukat|vindij)"),
+    ("mlijeko", r"(napitak|napit|mlijecni|shake)[a-z]* .*(protein|kolagen|shake|gelat|vanil).*(bregov|vindij|dukat|parmalat|stay strong)|gelat da|mlij[a-z]* .*cok.* dukat|kolagen drink"),
+    ("deserti", r"protein snack|cheesecake krem"),
+    ("sir", r"sir ribani|~sir ribani"),
+    ("vino", r"freixenet|pjenus"),
+    ("zestoka", r"rumba_|prima brand|rum_ badel|badel (rum|coffe)|pelinkovac", "cas[ae]_ za|bombon|cokol"),
+    ("sokovi", r"vindi cockt|(rauch|fructal) .*(isoton|izoton|elektrol)"),
+    ("pivo", r"radler|pivo_ .*isoton"),
+    ("cokolada", r"rum plocic|eurocrem|bombonjer|bananko|cokoladic|zivotinjsko car", "namaz"),
+    ("bomboni", r"lokum|lizaljka"),
+    ("orasasti", r"smokvenjak|bucin[ae]? (kostic|golic)|golic[ae]_|badem[a-z]* (nps|jezg|list|pec|prz)|brusnic[a-z]* suh|djumb[a-z]* list|dumbir list|~yummy .*mix|~mix yummy|suho groz|susen[a-z]* (voc|mang|anan)|(sljiv|marelic|smokv|brusnic|grozd|jabuk|banan|mango|ananas|papaj|visnj|tresnj|kokos)[a-z]* .*(susen|suh[aeio]_|kandir|dehidr)|sljiv[a-z]* bez kost", "caj|musli|muesli|zob|cokol|kasic|kobas|muslin|losion|sampon|gel_|namaz|krema|ulje_|sir_|ledo|svjez"),
+    ("konzerve", r"(salata vocna|vocna salata|vocni koktel) .*valfr|kisel[a-z]* (zelj|kup|rep)|cikl[ae]_ .*\d{3} ?g|pink (dumbir|djumbir)|lucic[ae]_ kapul"),
+    ("smrznuto-povrce", r"(grasak|mahun|spinat|mrkv|brokul|mix|bukovac|povrc|mijesano)[a-z]* .*(frozy|_sm_|brzo (i|&)? ?fino|bakina kuh)|frozy|(brzo (i|&)? ?fino|dukat) .*(grasak|mahun)|(grasak|mahun)[a-z]* .*dukat|kesten pire|cvjetaca .*ledo|(povrc|mjesavin)[a-z]* .*ledo|(spinat|grasak|brokul)[a-z]* .*plant", "puding|umak|juha|rizot|osl|kozic|lignj|srdel|papalin|rib|bakalar|skamp|strukl|nugget"),
+    ("smrznuta-jela", r"falafel|ledolet|ledo .*odrez|odrez[a-z]* .*ledo|(lasagn|lazanj)[a-z]* .*(ledo|bolo)|claretti", "rib|osl|lignj|barilla"),
+    ("riba", r"stapic[a-z]* rib|riblj[a-z]* stap|bodecnjak|medaljoni rib|kolut[a-z]* lignj|lignj"),
+    ("riblje-konzerve", r"(tun|skus|losos|rib|srdel|haring|pastrv|incun|sardin)[a-z]* .*(_ulj[ue]|umak|umaku|povrc)|kfj_|eva_ .*(tun|skus|srdel|rib|sardin)|franz josef", "sendvic|pastet|ledo|smrz|panir|juha|svjez|namaz|fant_|vegeta|tjesten|rizot|sushi|macke|mack|whisk|felix|kitek|frisk"),
+    ("salame", r"kulen[a-z]* (cvijet|seka)|sunkic|(pil|pur)[a-z.]* prs[a-z]* .*(_100 ?g|ovitk|narez)|sendvic[a-z]* (sal|nar)|(sal[a-z]*|narezak) sendvic"),
+    ("kobasice", r"delko"),
+    ("pastete", r"hase_|paprikas[a-z]* .*(gavril|carnex|podrav)|paprikas gavri", "fant|zacin|vegeta|juha"),
+    ("umaci", r"kecap|ketchup", "cips|skus|sardin|grah|hrenov"),
+    ("gotova-jela", r"grah (s|sa)_ |grah_ .*(kobas|slanin|hamburg|rebr)|grah posni|ragu_|paprik[ae] punj[a-z]* .*carnex|okrug[a-z]* mesn"),
+    ("vitamini", r"proteini\.?_?si|whey|kreatin|creatin|polleo"),
+    ("juhe", r"(juh[ae]|kock[ae]) .*(gov|kokos|povrt|goved)[a-z]* .*(podrav|kock|retro)|(gov|kokos|povrt)[a-z]* (juha )?kock"),
+    ("kruh", r"tortil[jl][a-z]* wrap|dvopek|toast (s_|cl|int|am|sup|san)"),
+    ("riza", r"nori_|gris okrug_ x|(mjesavina mahunark|mahun zitar)"),
+    ("pahuljice", r"nesquik .*(zit|lopt)|muesli|musli|zitn[a-z]* (skolj|lopt|pahu|jast)|hrskav[a-z]* jastuc"),
+    ("keksi", r"keks[a-z]* (milka|prekras|nutella|hydrox)|prekrasni|lilastix|vafl?_|krem stapic|b ?-? ?ready|nutella bisc|bozicnjac|cajno pec|rolada mini|rolad[a-z]* .*balconi|zvjezdice .*fanola", "sladol|slad_|kalup"),
+    ("djecja-hrana", r"keksolino|cokolino|frutolino|grisolino|medolino|kas[ae] voc[a-z]* .*plant|pouch .*plant|plant .*pouch"),
+    ("brasno", r"nadjev_|(kukuruzn|psenicn)[a-z]* (krupic|zdrob|griz)|gris_? inst|instant[a-z]* gris|rogac[a-z]* mlj|mljev[a-z]* rogac|dolcela|kore za kol|boj[ae] za (kol|tort)|(ukrasn|dekor)[a-z]* .*oetker|(muffin|ustip|kremsnit|brownie)[a-z]* .*(podravk|oetker)", "sladol"),
+    ("zacini", r"~air ?fryer .*(maggi|pilet|sir)|maggi air|zacin .*air ?fr|muskatn[a-z]* or"),
+    ("peciva", r"pecivo_? .*(zemlj|mlinar)|zemlj[ae]_ .*(kom|don don|pak)"),
+    ("vrt", r"plantella"),
+    ("igracke", r"igracka_|igr\. |boz[.] ?pik|zabavna korn"),
+    ("skola", r"korekt[a-z]* .*(trac|optima|fornax|bocic)|gumica voc|boj[ae] drven|blok za crt"),
+    ("kuhinja", r"ulozak za hlad|sjekac povrc|~kosti za vis"),
+    ("lice", r"ruz_ (sa|za us)"),
+    ("riza", r"riza .*blazinic"),
+    ("kosa", r"annyer|briljantin|herbal essenc|ulje za kosu|boja za kosu"),
+    ("brijanje", r"brijanj|brijac|gillet"),
+    ("ulosci", r"ulosci (natur|alw|libr|caref|hig|viol)|(naturella|always|libresse|carefree)_? "),
+    ("posude", r"somat|det[a-z.]* .*(carli|likvi|jar_|pur_|vio_|frosch|_sud)|carli|likvi|jar_|~za sud[eao]?_"),
+    ("rublje", r"omeksiv|~maramic[a-z]* .*upij|nila_|kapsul[a-z]* .*pranj"),
+    ("ciscenje", r"super jon|osvjezivac"),
+    ("ljekarna", r"off!? los|- ?off"),
+    ("papir", r"(rucnic?|rucnik)[a-z]* .*(palom|violet|perfex|zewa|papirn|sl\.?_)|toalet[a-z]* pap|pap[a-z]* toalet|jumbo rucn"),
+    ("duhan", r"(evo|terea|heets|neo|veo) .*stick|(evo|terea|neo|veo) .*(silver|gold|click)|sticks? (za )?(iqos|glo)"),
+]
+
 # Found by reading real names: tried before everything else, because a later rule would go by a
 # word that means something else here ("KORE ZA BAKLAVU RAMA" is no margarine).
 ODD = [
     ("casopisi", r"la voce|bibin carob|bojank"),
-    ("cokolada", r"bananko|cokoladic"),
     ("jogurt", r"danonino"),
-    ("bomboni", r"lokum"),
-    ("kosa", r"annyer"),
-    ("duhan", r"(evo|terea|heets|neo|veo) .*stick|(evo|terea|neo|veo) .*(silver|gold|click)|sticks? (za )?(iqos|glo)"),
-    ("vitamini", r"polleo|izotonic|isotonic|proteini?[a-z]* (prah|wh)|whey|kreatin|creatin"),
-    ("smrznuto-povrce", r"~o.plant"),
-    ("orasasti", r"~yummy .*mix|~mix yummy|suho groz|susen[a-z]* (voc|mang|anan)|(sljiv|marelic|smokv|brusnic|grozd|jabuk|banan|mango|ananas|papaj|visnj|tresnj|kokos)[a-z]* .*(susen|suh[aeio]_|kandir|dehidr)|bucin[ae]? golic|golic[ae]_", "caj|musli|muesli|zob|cokol|kasic|kobas|muslin"),
-    ("brasno", r"rogac[a-z]* mlj|mljev[a-z]* rogac"),
     ("igracke", r"bazen_|bazen |intex_|madrac (mrez|raz|jag|slad|int)"),
     ("riba", r"krakov"),
     ("psi", r"zvakalic|vk dental"),
@@ -290,7 +340,7 @@ FORMS = [
     ("dom", r"lavor|kanta_|kante_|kant[ai]\.|kadic|korit[oa]_|kosara_|kos_ (za|pl)|susil|stipalj|dask[ae] za glac|vjesalic|kukic|zavjes|prostirk|tepih|otirac|okvir_|vaz[ae]_|ulozak za vaz|kutij[ae]_ |ladic|polic[ae]_|stalak|jastu[ck]|plaht|posteljin|dek[ae]_|deka_|pokrivac|stolnjak|nadstolnj|(set|garnitura) za kup|dozator|ogledal|sat_ (zid|bud)|budilic|cetk[ae]_ (za )?(wc|od|pra|ci)|termometar|sakupljac|~wc das|wc dask|podlosc|podlozak|podlosk|samoljepljiv[ia] (pod|zas)|roleta|rolo zav|~rolo_|prekrivac|navlak|hvatalj|skara_? za cip|mreza za kom|drzac|brava|umetak|zvono_|kvaka"),
     ("kuhinja", r"tav[ae]_|tava|lonac|lonc|serp|zdjel|salic[ae]|cas[aeiu]_|casic|cas\.|tanjur|noz_|nozev|vilic|zlic|dask[ae]_|posud|ribez|cjedil|cjedilj|cediljk|otvarac|vadicep|termos|boca (za|st|pl|al|spo|ter)|kalup|pladanj|podmetac|vrc_|pribor_|prib\.|dzezv|dzez[vb]|kuhac|mlin(ac)?_? (za|qa|kav|el)|pres[ae]_|ljustac|grabilic|tacn|pekac|poklopac|lijevak|spatul|mutilic|muzar|posipac|doza_|doz[ae] |tegla|staklenk[ae]_ (za|\d|s_)|zatvarac|cepovi|pritiskivac|cutur|resetk|model[ia]? za|mrezic|ocjediv|zlicic|oklagij|valjak za t|pjenjac|rezac|strugac|sib[ae] za|set (tan|cas|noz|pos|lon|za jelo|za pan|zlic|vil|za f)|escajg|bokal|plata_|garn[a-z.]* ?(cas|tan|pos)|kliješta za|klijest[ae] za ser|krpa kuh|kecelja|pregac|rukavica za p|~za tortu_|hladilo|fritez[ae] ul|bidon|shaker"),
     ("skola", r"biljeznic|crtanc|zadacnic|pisank[ae]_ (mat|crt)|blok|olovk|ol\. ?kem|kemijsk|kem\. ?ol|flomast|bojic|boj[ae] (vos|drv|vod|tem|lik|uljn)|vostan|pastele|drven[a-z]+ boj|vodene boj|tempera|tempere|plastelin|glinamol|kist_|kistov|~gumic[a-z]* za bris|gumic[ae]_ (skol|bijel|\d)|ljepil|selotejp|sel?otejp|ljepljiv[a-z]+ tr|fascik|registrat|kuvert|omotnic|omot|papir_|papir [a-z]|kolaz|fotokop|pernic|skolsk|ruksak|skare|cestitk|~kalendar|rokovnik|dnevnik|marker|siljil|sestar|ravnal[oa]|trokut|geom|set (geom|lik|red)|karbon|mine_|min[ae] |nalivper|pera_ |redis|spajalic|klamer|paleta sl|kreda|krede|ploca (sk|bij|mag)|torba (sk|dj)|naljepnic|korektur|connect_|spomenar|notes_|post-?it|pap\. dar"),
-    ("odjeca", r"majic|carap|car\.|sokn|stopalic|hlac|gacic|gac[ae]_|bokseric|boxer|grudnj|pidz|jakn[ae]|papuc|cipel|tenisic|cizm|haljin|kosulj|potkosulj|tajic|sal_|kap[ae]_|trenirk|dukseric|pulover|sandal|natikac|remen_|rucnik|torb[ae]|hulahop|stramp|bade|ogrtac|rukavic|unihop|dokoljen|slip_|tang[ae]_|kombinezon|vesta_|japank|sesir|marama_|neseser|novcanik|kisobran|spavacic|bodi_|pot_ (za|z|m|dj)|m\.? ?bokser|zenske gac|kravat|sjajilo za ob|steznik|traper|bermud"),
+    ("odjeca", r"majic|carap|car\.|sokn|stopalic|hlac|gacic|gac[ae]_|bokseric|boxer|grudnj|pidz|jakn[ae]|papuc|cipel|tenisic|cizm|haljin|kosulj|potkosulj|tajic|sal_|kap[ae]_|trenirk|dukseric|pulover|sandal|natikac|remen_|rucnik|torb[ae]|hulahop|stramp|bade_|bademant|ogrtac|rukavic|unihop|dokoljen|slip_|tang[ae]_|kombinezon|vesta_|japank|sesir|marama_|neseser|novcanik|kisobran|spavacic|bodi_|pot_ (za|z|m|dj)|m\.? ?bokser|zenske gac|kravat|sjajilo za ob|steznik|traper|bermud"),
     ("tehnika", r"usisavac|televiz|tv_ |slusalic|zvucnik|mobitel|punjac|usb|kabel|lapto|tablet_ (sam|len|a\d)|bluetooth|toster|mikser|blender|glacal|kuhalo|aparat_|susilo|hladnjak|perilica rub|pecnica_? (el|ugr)|friteza|air ?fryer|grijalic|ventilat|klima_|vaga_|pametni sat|mikrovaln|monitor|memorij|daljinsk|anten[ae]|adapter|mis_ (za|bez|opt)|tipkovnic|kamera|kalkulator|radio_|sokovnik|futrola za|zastitno stak|hdmi|filter za usi|miris za us"),
     ("alat", r"cekic|odvij|klijest|busilic|vijak|vijci|cavl|cavao|silikon|kist za|valjak|kit_ |brisac|guma za bic|bicik|kompresor|crijev|grablj|lopat|kanister|letvic|ploc[a-z]+ (ker|osb)|cement|brikete?i?|pelet|ugljen|potpal|rostilj_|sprej|lokot|utikac|uticnic|lakirn|razrjed|lampa|sator|lezalj|suncobran|stolic|stolac|stol_|(rad[a-z.]*) stol|traka_|bandaz|plamenik|~plamenik|pumpa|zica_|kanap|spaga_|spag[ae]|ljestv|pil[ae]_ |skalpel|set alat|~alat_|metar_|skare za z|plin_|kuka_|katanac|~ker?amick|motik|brusn|brus|boja_ (za|un|fas|lazur)|lazur|temeljn|otpirac|agregat|nosac|rasprsivac|prskalica za|kosilic|trimer|fitting|slavin|sifon"),
     ("casopisi", r"roman_|komplet_ (sk|os)|~dnevnik_ list"),
@@ -355,8 +405,8 @@ def _rule(p):
     return "(?:" + "|".join(parts) + ")"
 
 
-_FIRST = [(r[0], _regex(_rule(r[1])), _regex(_rule(r[2])) if len(r) > 2 and r[2] else None) for r in ODD + FIRST]
-_FIRST_ANY = _regex("|".join(_rule(r[1]) for r in ODD + FIRST))
+_FIRST = [(r[0], _regex(_rule(r[1])), _regex(_rule(r[2])) if len(r) > 2 and r[2] else None) for r in SEEN + ODD + FIRST]
+_FIRST_ANY = _regex("|".join(_rule(r[1]) for r in SEEN + ODD + FIRST))
 _FORMS = _regex("|".join(f"(?P<x{i}>{_rule(r[1])})" for i, r in enumerate(FORMS)))
 _PLAIN = [(r[0], _regex(_rule(r[1]))) for r in PLAIN]
 _PLAIN_ANY = _regex("|".join(_rule(r[1]) for r in PLAIN))
@@ -364,7 +414,7 @@ _LAST = [(r[0], _regex(_rule(r[1]))) for r in LAST]
 _WORD_BEFORE = re.compile(r"([a-z]+) +$")
 
 # Makers whose names are words for something else.
-_MAKER = re.compile(r"\b(marjan|boso) voce\b|\bcro go\b|\bbakina kuhinja\b")
+_MAKER = re.compile(r"\b(marjan|boso) voce\b|\bcro go\b|\b(bakina kuh)inja\b")
 
 # What a chain itself says (only some do), for products whose names decide nothing.
 FIELD_HINT = [(c, re.compile(p)) for c, p in [
@@ -382,7 +432,7 @@ def fold(s):
 
 def name_category(folded):
     """Category code of one folded name, or None."""
-    folded = _MAKER.sub(r"\1 ", folded)
+    folded = _MAKER.sub(lambda m: (m[1] or m[2] or "") + " ", folded)
     if _FIRST_ANY.search(folded):
         for code, p, unless in _FIRST:
             if p.search(folded) and not (unless and unless.search(folded)):
