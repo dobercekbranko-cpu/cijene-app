@@ -444,6 +444,8 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
         ms,
       ),
 
+    // Nobody answers there; a build for trying the notifications gives an address of its own.
+    productsUrl: (keys, q) => `${import.meta.env.VITE_ALERTS_BASE ?? 'https://example.invalid/api/v1'}/products?keys=${keys.join(',')}&lat=${q.lat}&lon=${q.lon}`,
     products: (keys, q, signal) =>
       wait(() => ({ products: keys.map((k) => ({ k, p: findProduct(k) })).filter((x) => x.p).map(({ k, p }) => ({ ...atBest(p!, q), asked: k })) }), signal, ms),
 

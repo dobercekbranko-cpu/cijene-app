@@ -169,6 +169,7 @@ export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetc
     nearest: (key, chain, from, signal) =>
       request<NearestResponse>(`/products/${encodeURIComponent(key)}/nearest`, { query: { chain, lat: String(from.lat), lon: String(from.lon) }, signal }),
     products: (keys, q, signal) => request<ProductsResponse>('/products', { query: { ...near(q), keys: keys.join(',') }, signal }),
+    productsUrl: (keys, q) => new URL(base + '/products' + queryOf({ ...near(q), keys: keys.join(',') }), globalThis.location?.href).href,
     categories: (signal) => request<CategoriesResponse>('/categories', { signal }),
     categoryProducts: (code, q, signal) =>
       request<CategoryProductsResponse>(`/categories/${encodeURIComponent(code)}/products`, {

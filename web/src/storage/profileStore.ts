@@ -43,6 +43,11 @@ export interface ProfileSettings {
   theme?: Theme
   /** Products whose price the person follows, newest first. */
   followed?: Followed[]
+  /** Where and when the person last saw the followed prices (useNear().id, time). */
+  seenFor?: string
+  seenAt?: string
+  /** The device checks the followed prices by itself and tells when one gets cheaper. */
+  alerts?: boolean
   /** Last searches, newest first. */
   recent?: string[]
   cards?: LoyaltyCard[]
@@ -77,6 +82,10 @@ export interface Followed {
   /** The best nearby price on the day it was added. */
   price: number | null
   addedAt: string
+  /** The best nearby price the person last saw. */
+  seen?: number
+  /** Tell only when the price comes down to this. */
+  target?: number
 }
 
 export interface LoyaltyCard {
@@ -314,7 +323,8 @@ export function readBackup(text: string): Backup {
     myChains: Array.isArray(s.myChains) ? s.myChains.filter(isText).slice(0, 100) : [],
     recent: Array.isArray(s.recent) ? s.recent.filter(isText).slice(0, 20) : [],
     myStores: rows(s.myStores, (r) => Number.isInteger(r.id) && isText(r.chain) && isText(r.chain_name) && typeof r.address === 'string' && typeof r.city === 'string', 50),
-    followed: rows(s.followed, (r) => isText(r.key) && isText(r.name) && textOrNull(r.size) && (r.price === null || isNum(r.price, 0, 1_000_000)) && isDay(r.addedAt), 60),
+    followed: rows(s.followed, (r) => isText(r.key) && isText(r.name) && textOrNull(r.size) && (r.price === null || isNum(r.price, 0, 1_000_000)) && isDay(r.addedAt) && (r.seen === undefined || isNum(r.seen, 0, 1_000_000)) && (r.target === undefined || isNum(r.target, 0, 1_000_000)), 60),
+    alerts: undefined, // permission is given on each device anew
     cards: rows(s.cards, (r) => isText(r.id) && isText(r.name) && isText(r.code), 200),
     spending: rows(s.spending, (r) => isText(r.id) && isDay(r.date) && isNum(r.amount, 0, 1_000_000) && typeof r.where === 'string', 20_000),
   } as unknown as Saved<ProfileSettings>

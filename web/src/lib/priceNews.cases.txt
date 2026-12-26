@@ -1,0 +1,13 @@
+# name | target price | last seen price | price now | is it news?
+# The same rows check the app, the browser's background script and the Android app.
+cheaper            |      | 2.99 | 2.49 | yes
+same               |      | 2.49 | 2.49 | no
+dearer             |      | 2.49 | 2.99 | no
+rounding           |      | 2.49 | 2.4899999 | no
+never seen         |      |      | 2.49 | no
+not sold now       |      | 2.99 |      | no
+reached the target | 2.50 | 2.99 | 2.50 | yes
+below the target   | 2.50 | 2.99 | 1.99 | yes
+not low enough     | 2.00 | 2.99 | 2.49 | no
+was below already  | 2.50 | 2.40 | 2.30 | no
+target never seen  | 2.50 |      | 2.30 | no

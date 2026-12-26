@@ -40,6 +40,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
+        importScripts: ['price-alerts.js'], // the check of followed prices, where the browser allows it
       },
     }),
   ],

@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, type CijeneApi, type MatchMode, type MetaResponse, type ProductKey } from '../api'
+import { api, type CijeneApi, type MatchMode, type MetaResponse, type ProductAtBest, type ProductKey } from '../api'
 import { addFreeItems, addToList, parseItems, putBack, removeFromList, setMatch, setQty, withinLimits, MAX_FREE_ITEMS, type ListItem, type NewListItem } from '../lib/basket'
 import { applyTheme } from '../lib/theme'
 import { clampRadius } from '../lib/geo'
+import { seenNow, byAsked } from '../lib/priceNews'
 import { newId, newList, ProfileStore, type DeviceData, type PlaceSetting, type ProfileSettings, type ShoppingList } from '../storage/profileStore'
 
 interface AppState {
@@ -41,6 +42,8 @@ interface AppState {
   setSettings(change: Partial<ProfileSettings> | ((s: ProfileSettings) => Partial<ProfileSettings>)): void
   /** Follow a product's price, or stop. */
   toggleFollow(p: { key: ProductKey; name: string; size: string | null; price: number | null }): void
+  /** The person sees these prices of followed products now. */
+  sawPrices(products: ProductAtBest[], place: string): void
   markNoticeSeen(): void
   deleteDeviceData(): Promise<void>
 }
@@ -171,9 +174,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           const now = d.settings.followed ?? []
           const followed = now.some((f) => f.key === p.key)
             ? now.filter((f) => f.key !== p.key)
-            : [{ ...p, addedAt: new Date().toISOString() }, ...now].slice(0, MAX_FOLLOWED)
+            : [{ ...p, addedAt: new Date().toISOString(), ...(p.price == null ? {} : { seen: p.price }) }, ...now].slice(0, MAX_FOLLOWED)
           return { ...d, settings: { ...d.settings, followed } }
         }, 'settings'),
+      sawPrices: (products, place) =>
+        update((d) => ({ ...d, settings: { ...d.settings, followed: seenNow(d.settings.followed ?? [], byAsked(products)), seenFor: place, seenAt: new Date().toISOString() } }), 'settings'),
       markNoticeSeen: () =>
         update((d) => ({ ...d, settings: { ...d.settings, localDataNoticeSeenAt: new Date().toISOString() } }), 'settings'),
       deleteDeviceData: async () => {

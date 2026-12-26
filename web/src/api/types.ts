@@ -330,6 +330,8 @@ export interface CijeneApi {
   offers(q: NearQuery & { limit?: number; category?: string }, signal?: AbortSignal): Promise<OffersResponse>
   nearest(key: ProductKey, chain: string, from: { lat: number; lon: number }, signal?: AbortSignal): Promise<NearestResponse>
   products(keys: ProductKey[], q: NearQuery, signal?: AbortSignal): Promise<ProductsResponse>
+  /** The address products() asks, for the check in the background. */
+  productsUrl(keys: ProductKey[], q: NearQuery): string
   categories(signal?: AbortSignal): Promise<CategoriesResponse>
   categoryProducts(code: string, q: NearQuery & { sort?: CategorySort; offset?: number }, signal?: AbortSignal): Promise<CategoryProductsResponse>
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>

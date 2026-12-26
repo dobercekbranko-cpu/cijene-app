@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router'
 import { AppStateProvider } from './state/AppState'
+import { AlertSync } from './components/PriceAlerts'
 import { Shell } from './components/Shell'
 import { PageTitle, Spinner } from './components/bits'
 import Home from './pages/Home'
@@ -51,6 +52,7 @@ export default function App() {
     <HashRouter>
       <AppStateProvider>
         <DocumentTitle />
+        <AlertSync />
         <Shell>
           <Suspense fallback={<Spinner label="Učitavam…" />}>
             <Routes>

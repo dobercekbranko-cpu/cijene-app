@@ -1,7 +1,10 @@
+import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 import { formatDateLong, formatEur } from '../lib/format'
+import { parseAmount } from '../lib/spending'
+import { AlertSwitch } from '../components/PriceAlerts'
 import { ErrorNote, PageTitle, Spinner } from '../components/bits'
 import { ProductRow } from '../components/ProductRow'
 import { useAddToBasket } from '../components/AddToBasket'
@@ -16,12 +19,17 @@ export function change(f: Followed, p: ProductAtBest | undefined): number | null
 }
 
 export default function FollowedPage() {
-  const { api, data, toggleFollow } = useApp()
+  const { api, data, toggleFollow, sawPrices } = useApp()
   const near = useNear()
   const followed = data?.settings.followed ?? []
   const keys = followed.map((f) => f.key).join(',')
   const state = useAsync(near && keys ? (s) => api.products(keys.split(','), near, s) : null, [keys, near?.id])
   const add = useAddToBasket()
+  // From now on these are the prices the person knows.
+  useEffect(() => {
+    if (state.status === 'done' && near) sawPrices(state.value.products, near.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state])
   const products = new Map(state.status === 'done' ? state.value.products.map((p) => [p.asked ?? p.key, p]) : [])
   const rows = followed.map((f) => {
     const p = products.get(f.key)
@@ -73,7 +81,8 @@ export default function FollowedPage() {
                             <span className="px-4 text-sm text-ink-soft">Više nije u cjenicima.</span>
                           </div>
                         )}
-                        <div className="border-b border-line">
+                        <div className="flex flex-wrap items-start border-b border-line">
+                          <WishedPrice f={f} now={p?.min_price ?? null} />
                           <button type="button" onClick={() => toggleFollow(f)} className="min-h-11 px-4 text-left text-sm font-semibold text-sea underline underline-offset-4">
                             Prestani pratiti<span className="sr-only">: {f.name}</span>
                           </button>
@@ -86,9 +95,81 @@ export default function FollowedPage() {
             </>
           )}
           {add.dialog}
+          <AlertSwitch />
         </>
       )}
     </div>
+  )
+}
+
+/** A price of the person's own: only when the product comes down to it is it news. */
+function WishedPrice({ f, now }: { f: Followed; now: number | null }) {
+  const { setSettings } = useApp()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [error, setError] = useState(false)
+  const id = useId()
+  const set = (target: number | undefined) => {
+    setSettings((s) => ({ followed: (s.followed ?? []).map((x) => (x.key === f.key ? { ...x, target } : x)) }))
+    setOpen(false)
+  }
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setText(f.target == null ? '' : f.target.toFixed(2).replace('.', ','))
+          setError(false)
+          setOpen(true)
+        }}
+        className="min-h-11 px-4 text-left text-sm font-semibold text-sea underline underline-offset-4"
+      >
+        {f.target == null ? 'Željena cijena' : <>Željena cijena: {formatEur(f.target)}{now != null && now <= f.target + 0.005 && ', dostignuta'}</>}
+        <span className="sr-only">: {f.name}</span>
+      </button>
+    )
+  return (
+    <form
+      noValidate
+      className="w-full px-4 pb-3 pt-1"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const n = text.trim() ? parseAmount(text) : undefined
+        if (n === null) setError(true)
+        else set(n)
+      }}
+    >
+      <label htmlFor={id} className="text-sm">
+        Javi tek kad cijena bude ova ili manja
+        <span className="sr-only">: {f.name}</span>
+      </label>
+      <div className="mt-1 flex items-center gap-2">
+        <input
+          id={id}
+          autoFocus
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="npr. 1,99"
+          value={text}
+          aria-invalid={error}
+          aria-describedby={error ? `${id}-e` : undefined}
+          onChange={(e) => setText(e.target.value)}
+          className="min-h-12 w-28 rounded-lg border-2 border-ink bg-card px-3 text-lg"
+        />
+        <span aria-hidden="true">€</span>
+        <button type="submit" className="min-h-12 rounded-lg bg-sea px-4 font-bold text-white hover:bg-sea-dark">
+          Spremi
+        </button>
+        <button type="button" onClick={() => (f.target == null ? setOpen(false) : set(undefined))} className="min-h-12 px-2 font-semibold text-sea underline underline-offset-4">
+          {f.target == null ? 'Odustani' : 'Ukloni'}
+        </button>
+      </div>
+      {error && (
+        <p id={`${id}-e`} role="alert" className="mt-1 text-sm font-semibold text-miss">
+          Upišite cijenu, npr. 1,99.
+        </p>
+      )}
+    </form>
   )
 }
 

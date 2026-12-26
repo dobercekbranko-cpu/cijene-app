@@ -7,6 +7,7 @@ import { ChainName, ErrorNote, PageTitle, PriceFigure, ShelfTag, Spinner } from 
 import { AddButton } from '../components/AddButton'
 import { useAddToBasket } from '../components/AddToBasket'
 import { ProductPicture } from '../components/ProductPhoto'
+import { Cheaper } from '../components/PriceAlerts'
 import { Categories } from '../components/Categories'
 import { perPiece } from '../components/PackList'
 import { ScanDialog, canScan } from '../components/ScanDialog'
@@ -144,6 +145,7 @@ export default function Home() {
         <Results state={results} query={query} onRetry={retry} />
       ) : (
         <>
+          <Cheaper />
           <OfferShelf tries={tries} onRetry={retry} />
           <Categories tries={tries} />
           <Nearby tries={tries} />

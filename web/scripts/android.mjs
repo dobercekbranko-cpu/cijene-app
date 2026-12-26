@@ -26,6 +26,8 @@ rmSync(join(res, 'drawable-v24/ic_launcher_foreground.xml'), { force: true })
 rmSync(join(res, 'drawable/ic_launcher_background.xml'), { force: true })
 rmSync(join(res, 'values/ic_launcher_background.xml'), { force: true })
 cpSync('android-res', res, { recursive: true })
+// Our own native part: the check of followed prices in the background.
+cpSync('android-java', 'android/app/src/main/java', { recursive: true })
 
 function edit(file, pairs) {
   let s = readFileSync(file, 'utf8')
@@ -35,11 +37,23 @@ function edit(file, pairs) {
   }
   writeFileSync(file, s)
 }
+// Notifications only after "Javi mi" on the followed products; the job then starts again after a restart.
 // Position and camera only for "Koristi moju lokaciju" and the barcode scanner; the phone asks each time first.
 const permission = (n) => `    <uses-permission android:name="android.permission.${n}" />\n`
 edit('android/app/src/main/AndroidManifest.xml', [
-  ['</manifest>', ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'CAMERA'].map(permission).join('') +
+  ['</manifest>', ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'CAMERA', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'ACCESS_NETWORK_STATE'].map(permission).join('') +
     ['camera', 'camera.autofocus', 'location.gps'].map((f) => `    <uses-feature android:name="android.hardware.${f}" android:required="false" />\n`).join('') + '</manifest>'],
+  ['    </application>', '        <service android:name=".PriceCheckService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />\n    </application>'],
+])
+edit('android/app/src/main/java/hr/cijene/app/MainActivity.java', [
+  ['import com.getcapacitor.BridgeActivity;', 'import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;'],
+  ['extends BridgeActivity {}', `extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle state) {
+        registerPlugin(PriceAlertsPlugin.class);
+        super.onCreate(state);
+    }
+}`],
 ])
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
 // Every build must have a higher number than the last, or a phone will not install it over the old one.
