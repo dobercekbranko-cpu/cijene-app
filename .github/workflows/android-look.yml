@@ -73,7 +73,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -memory 3072 -cores 2 -gpu "$GPU" -feature -Vulkan > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 240 "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           sleep 10
-          a shell settings put global window_animation_scale 0
+          a shell settings put global window_animation_scale 0; a shell settings put global hide_error_dialogs 1
           timeout 90 "$ADB" install web/android/app/build/outputs/apk/release/app-release.apk
           shot() { sleep "$2"; a exec-out screencap -p > "shots/$1.png"; convert "shots/$1.png" -resize 400x -quality 60 "shots/$1.jpg"; echo "picture $1 $(base64 -w0 "shots/$1.jpg")"; }
           top() { a shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
