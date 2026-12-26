@@ -27,7 +27,7 @@ class Categories(unittest.TestCase):
     def test_eggs_and_what_only_looks_like_them(self):
         for name in ("Jaja", "JAJA S BUDGET L 10/1", "Gala Jaja iz podnog uzgoja", "Jaja 30 kom"):
             self.assertEqual(c.category([item("spar", name)]), "jaja", name)
-        for name in ("Jaja za oslikavanje 10/1", "Jaje za čaj s posudom", "Jaja u tubi zlatna 10/1", "Desert quark maxi jaje s igračkom 160 g", "Dekoracija za jaja 12/1"):
+        for name in ("Jaja za oslikavanje 10/1", "Jaje za čaj s posudom", "Jaja u tubi zlatna 10/1", "Desert quark maxi jaje s igračkom 160 g", "Dekoracija za jaja 12/1", "Vafel s 32% svj. jaja"):
             self.assertNotEqual(c.category([item("spar", name)]), "jaja", name)
 
 

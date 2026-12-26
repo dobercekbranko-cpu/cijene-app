@@ -700,7 +700,8 @@ test("v1.3 categories: list, products, sorting", async () => {
   const eggs = await call("/categories/jaja/products?" + qs({ ...NEAR, limit: 10 }));
   log(`jaja: ${eggs.body.products.map((p) => p.name).join(" | ")}`);
   log(`jaja, by the numbers: ${eggs.body.total} ${eggs.body.products.map((p) => `${p.key} ${p.chains}`).join(" | ")}`);
-  assert.ok(eggs.body.products.slice(0, 3).every((p) => /10\/1|6\/1|10 ?kom|razred|svj/i.test(p.name)), "real eggs first");
+  assert.ok(eggs.body.products.slice(0, 3).every((p) => /10\/1|6\/1|10 ?kom|razred|svj|uzgoj/i.test(p.name)), "real eggs first");
+  assert.ok(!eggs.body.products.some((p) => /oslik|dekor|tubi|posud|vafel|igra[čc]|quark/i.test(p.name)), "only eggs among eggs");
   assert.equal((await call("/categories/nema-toga/products?" + qs(NEAR))).body.total, 0);
 });
 
