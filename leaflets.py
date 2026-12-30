@@ -121,12 +121,43 @@ def look(chains):
                     todo.append(link)
 
 
+def peek(urls):
+    """The parts of a page that say where its leaflet is: frames, files, scripts with addresses."""
+    for url in urls:
+        print(f"\n=== {url}")
+        try:
+            final, head, body = get(url)
+        except (Refused, OSError, ValueError) as e:
+            print(f"  {type(e).__name__} {e}")
+            continue
+        text = body.decode("utf-8", "replace").replace("\\/", "/")
+        print("  ", final, "|", head.get("Content-Type"), "|", f"{len(body):,}", "| frame:", head.get("X-Frame-Options"),
+              "| csp:", re.findall(r"frame-ancestors[^;]*", head.get("Content-Security-Policy") or "")[:1],
+              "| cors:", head.get("Access-Control-Allow-Origin"), "| ranges:", head.get("Accept-Ranges"), "| size:", head.get("Content-Length"))
+        if "html" not in (head.get("Content-Type") or "") and "json" not in (head.get("Content-Type") or ""):
+            continue
+        shown = set()
+        for m in re.finditer(r"<iframe[^>]*>|<embed[^>]*>|<object[^>]*>|https?://[^\"'<>\s\\)]*\.pdf[^\"'<>\s\\)]*|[\"'(][^\"'<>\s(]*\.pdf|leaflets\.kaufland[^\"'<>\s]*|"
+                             r"https?://[^\"'<>\s\\)]*(?:ipaper|issuu|fliphtml5|publitas|yumpu|flyer|flippingbook|heyzine|anyflip|dflip|calameo)[^\"'<>\s\\)]*|"
+                             r"[\"'(][^\"'<>\s(]*(?:katalog|letak|akcij|flyer)[^\"'<>\s]*\.(?:jpe?g|png|webp)", text, re.I):
+            if m[0] not in shown and len(shown) < 30:
+                shown.add(m[0])
+                before = re.sub(r"<[^>]*>|\s+", " ", text[max(0, m.start() - 260):m.start()])[-110:]
+                print("     ", m[0][:330], " <<", before)
+        for m in list(re.finditer(r"[^<>]{0,60}\b\d{1,2}\.\s?\d{1,2}\.?(?:\s?20\d\d\.?)?\s*(?:-|–|do)\s*\d{1,2}\.\s?\d{1,2}\.[^<>]{0,40}", text))[:8]:
+            print("      dates:", m[0].strip()[:160])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("look")
     c.add_argument("chains", nargs="*")
+    k = sub.add_parser("peek")
+    k.add_argument("urls", nargs="+")
     a = p.parse_args()
+    if a.cmd == "peek":
+        return peek(a.urls)
     unknown = [c for c in a.chains if c not in PAGES]
     if unknown:
         sys.exit(f"no page known for {', '.join(unknown)}")
