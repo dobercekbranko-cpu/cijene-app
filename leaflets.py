@@ -124,6 +124,7 @@ def look(chains):
 def peek(urls):
     """The parts of a page that say where its leaflet is: frames, files, scripts with addresses."""
     for url in urls:
+        url, _, wanted = url.partition("@@")
         print(f"\n=== {url}")
         try:
             final, head, body = get(url)
@@ -134,6 +135,11 @@ def peek(urls):
         print("  ", final, "|", head.get("Content-Type"), "|", f"{len(body):,}", "| frame:", head.get("X-Frame-Options"),
               "| csp:", re.findall(r"frame-ancestors[^;]*", head.get("Content-Security-Policy") or "")[:1],
               "| cors:", head.get("Access-Control-Allow-Origin"), "| ranges:", head.get("Accept-Ranges"), "| size:", head.get("Content-Length"))
+        if wanted:
+            flat = re.sub(r"\s+", " ", text)
+            for m in list(re.finditer(wanted, flat, re.I))[:3]:
+                print("  >>>", flat[max(0, m.start() - 500):m.end() + 500])
+            continue
         if "html" not in (head.get("Content-Type") or "") and "json" not in (head.get("Content-Type") or ""):
             continue
         shown = set()
