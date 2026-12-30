@@ -1,0 +1,25 @@
+# Reads the chains' official leaflet pages, started by hand while the readers are written.
+name: Leaflets test
+
+on:
+  workflow_dispatch:
+    inputs:
+      chains:
+        description: "Chains, separated by spaces (empty = all)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -u leaflets.py look $CHAINS
+        env:
+          CHAINS: ${{ inputs.chains }}
