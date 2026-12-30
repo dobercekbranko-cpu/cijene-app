@@ -144,6 +144,17 @@ def peek(urls):
                 shown.add(m[0])
                 before = re.sub(r"<[^>]*>|\s+", " ", text[max(0, m.start() - 260):m.start()])[-110:]
                 print("     ", m[0][:330], " <<", before)
+        for m in list(re.finditer(r"<a [^>]*href=[\"']([^\"']+)[^>]*>(.*?)</a>", text, re.S)):
+            said = re.sub(r"<[^>]*>|\s+", " ", m[2]).strip()
+            if WORDS.search(m[1] + said) and len(shown) < 60 and m[1] not in shown:
+                shown.add(m[1])
+                print("      link:", m[1][:220], "|", said[:90])
+        for m in list(re.finditer(r"(?:src|data-src|href)=[\"']([^\"']+\.(?:jpe?g|png|webp))", text, re.I))[:200]:
+            if re.search(r"20\d\d|let|kat|akc", m[1], re.I) and len(shown) < 80 and m[1] not in shown:
+                shown.add(m[1])
+                print("      image:", m[1][:220])
+        if len(text) < 4000:
+            print("      all:", re.sub(r"\s+", " ", text)[:3500])
         for m in list(re.finditer(r"[^<>]{0,60}\b\d{1,2}\.\s?\d{1,2}\.?(?:\s?20\d\d\.?)?\s*(?:-|–|do)\s*\d{1,2}\.\s?\d{1,2}\.[^<>]{0,40}", text))[:8]:
             print("      dates:", m[0].strip()[:160])
 
