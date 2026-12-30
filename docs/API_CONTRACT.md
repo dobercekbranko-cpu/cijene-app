@@ -139,5 +139,19 @@ Daily price per chain (lowest and highest effective price across that chain's st
 { "series": [ { "chain": "konzum", "points": [ { "date": "2026-11-01", "min": 1.29, "max": 1.49 } ] } ] }
 ```
 
+## GET /api/v1/trends?days=90 (v1.4, 30 Dec 2026)
+How regular food and drink prices moved, in percent since `from` (`days` is 30, 90 or 365; `from` is later when our
+prices do not go back that far). Worked out daily by `price_trend.py`. Departments and chains come biggest rise first; a
+chain whose prices we have for a shorter time carries its own `from`. `up` and `down`: at most 40 products each that
+moved at least 5 % in 30 days in 3 or more chains (always 30 days, whatever `days` says).
+```json
+{ "from": "2026-11-24", "until": "2026-12-29", "change": 0.84,
+  "points": [ { "date": "2026-11-24", "change": 0 } ],
+  "departments": [ { "name": "Kruh i peciva", "change": 1.2 } ],
+  "chains": [ { "chain": "spar", "chain_name": "Spar", "change": 0.9, "from": "2026-11-24" } ],
+  "up": [ { "key": "p:123", "name": "...", "brand": "...", "quantity": "500", "unit": "g", "change": 12.5,
+            "old_price": 1.99, "new_price": 2.24, "chains": 7 } ], "down": [] }
+```
+
 ## Later (accounts phase, not in v1)
 `/api/v1/me/...` for lists stored with a Google account.

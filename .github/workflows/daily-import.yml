@@ -87,8 +87,9 @@ jobs:
         # matters: once a newer day is loaded, an older one cannot be added any more.
         # Some days miss a chain (no Konzum on 2026-11-21 and -22); that chain then comes from
         # the newest of the 3 earlier archives that has it.
-        # Fails (and GitHub sends an e-mail) when a chain loses over 20 % of its stores or
-        # prices, disappears from the recent archives, or the database passes 800 MB.
+        # Fails (and GitHub sends an e-mail) when a chain has over 20 % fewer stores or prices
+        # than usual three loads in a row, or three chains on one day, when one disappears from
+        # the recent archives, or when the database passes 950 MB.
         # Chains that loaded fine stay loaded. The run's numbers go to the job summary and
         # to the import_runs / import_run_chains tables.
         if: ${{ !inputs.archive_url && !inputs.clean_only && !inputs.match_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
@@ -136,6 +137,7 @@ jobs:
         timeout-minutes: 60
         run: |
           python -u match_products.py run --regroup
+          python -u price_trend.py run
           [ "$QUICK" = true ] || python -u product_photos.py fill --limit 1000 --max-minutes 20
         env:
           QUICK: ${{ inputs.quick || inputs.match_only }}
@@ -149,7 +151,7 @@ jobs:
           if [ "$MAINTENANCE" = true ]; then
             python health_report.py maintain --full-stores --compact
           elif [ "$(date -u +%u)" = 7 ]; then
-            python health_report.py maintain --full-stores
+            python health_report.py maintain --full-stores --auto
           else
             echo "Not Sunday: skipped."
           fi

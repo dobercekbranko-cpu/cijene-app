@@ -77,6 +77,7 @@ jobs:
       - name: Match products across chains and build similar groups
         run: |
           python match_products.py run
+          python price_trend.py run
           python match_products.py stats
 
       - name: A few product photos (Open Food Facts; optional, a failure does not stop the test)

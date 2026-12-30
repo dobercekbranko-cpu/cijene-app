@@ -22,9 +22,10 @@ const RecipesPage = lazy(() => import('./pages/Recipes'))
 const RecipePage = lazy(() => import('./pages/Recipe'))
 const WeekPlanPage = lazy(() => import('./pages/WeekPlan'))
 const LeafletsPage = lazy(() => import('./pages/Leaflets'))
+const TrendsPage = lazy(() => import('./pages/Trends'))
 const MapPage = lazy(() => import('./pages/MapPage'))
 
-const TITLES: Record<string, string> = { '/': 'Traži', '/kosarica': 'Košarica', '/karta': 'Karta', '/akcije': 'Akcije', '/ja': 'Moje', '/pracenje': 'Praćeni proizvodi', '/moje-trgovine': 'Moje trgovine', '/kartice': 'Kartice vjernosti', '/potrosnja': 'Potrošnja', '/u-trgovini': 'U trgovini', '/recepti': 'Recepti', '/tjedni-plan': 'Tjedni plan', '/letci': 'Letci i gorivo' }
+const TITLES: Record<string, string> = { '/': 'Traži', '/kosarica': 'Košarica', '/karta': 'Karta', '/akcije': 'Akcije', '/ja': 'Moje', '/pracenje': 'Praćeni proizvodi', '/moje-trgovine': 'Moje trgovine', '/kartice': 'Kartice vjernosti', '/potrosnja': 'Potrošnja', '/u-trgovini': 'U trgovini', '/recepti': 'Recepti', '/tjedni-plan': 'Tjedni plan', '/letci': 'Letci i gorivo', '/kretanje-cijena': 'Kretanje cijena' }
 
 function DocumentTitle() {
   const { pathname } = useLocation()
@@ -74,6 +75,7 @@ export default function App() {
               <Route path="/recepti/:id" element={<RecipePage />} />
               <Route path="/tjedni-plan" element={<WeekPlanPage />} />
               <Route path="/letci" element={<LeafletsPage />} />
+              <Route path="/kretanje-cijena" element={<TrendsPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

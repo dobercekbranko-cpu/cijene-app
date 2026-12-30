@@ -463,6 +463,22 @@ test("products/{key}/history: daily min and max per chain", async () => {
   assertError(await call(`/products/ean:0000000000000/history`), 404, "product_not_found");
 });
 
+// ---------------------------------------------------------------- how prices move
+
+test("trends: food prices together, by department and by chain", async () => {
+  const r = await timed("GET /trends?days=30", "/trends?days=30");
+  assert.equal(r.res.status, 200, JSON.stringify(r.body));
+  const t = r.body;
+  assert.ok(t.from < t.until, `${t.from} to ${t.until}`);
+  assert.deepEqual([t.points[0].date, t.points[0].change], [t.from, 0]);
+  assert.equal(t.points.at(-1).change, t.change);
+  assert.ok(t.departments.length >= 6 && t.chains.length === 4, JSON.stringify(t).slice(0, 400));
+  for (const x of [...t.departments, ...t.chains]) assert.ok(Math.abs(x.change) < 10, JSON.stringify(x));
+  for (const p of [...t.up, ...t.down]) assert.ok(p.key.startsWith("p:") && p.name && p.old_price > 0 && p.new_price > 0);
+  log(JSON.stringify(t).slice(0, 1200));
+  assertError(await call("/trends?days=7"), 400, "invalid_parameter");
+});
+
 // ---------------------------------------------------------------- CORS and unknown paths
 
 test("CORS: allowed and refused origins", async () => {

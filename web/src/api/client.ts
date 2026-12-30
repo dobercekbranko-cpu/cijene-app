@@ -6,6 +6,7 @@ import type {
   CijeneApi,
   HistoryDays,
   HistoryResponse,
+  TrendsResponse,
   MetaResponse,
   NearQuery,
   NearestResponse,
@@ -177,5 +178,6 @@ export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetc
         signal,
       }),
     places: (q, signal) => request<PlacesResponse>('/places', { query: { q }, signal }),
+    trends: (days, signal) => request<TrendsResponse>('/trends', { query: { days: String(days) }, signal }),
   }
 }

@@ -105,6 +105,9 @@ async function run(width, prefix) {
   await look('12a-zeljena-cijena')
   await go('/letci')
   await look('12b-letci')
+  await go('/kretanje-cijena')
+  await page.getByRole('heading', { name: 'Po lancima' }).waitFor()
+  await look('12d-kretanje-cijena')
   // As if the followed product had cost more when it was last seen.
   await page.evaluate(
     () =>

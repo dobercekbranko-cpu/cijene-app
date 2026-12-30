@@ -301,6 +301,16 @@ CREATE INDEX IF NOT EXISTS products_family_idx ON products (family_id) WHERE fam
 CREATE TABLE IF NOT EXISTS categories (  -- catalog.CATEGORIES; products = how many are in it now
   id smallint PRIMARY KEY, department text NOT NULL, code text NOT NULL UNIQUE, name text NOT NULL, products int NOT NULL DEFAULT 0
 );
+-- How prices move (price_trend.py): the change since the day before, as a logarithm, so that days
+-- can be added up. kind = all / department / chain; name = the department or the chain's code.
+CREATE TABLE IF NOT EXISTS price_trend (
+  day date NOT NULL, kind text NOT NULL, name text NOT NULL, change float8 NOT NULL, PRIMARY KEY (kind, name, day)
+);
+-- The products whose regular price rose or fell the most in the last month.
+CREATE TABLE IF NOT EXISTS price_movers (
+  product_id int PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+  change float8 NOT NULL, old_price numeric(10,2) NOT NULL, new_price numeric(10,2) NOT NULL, chains int NOT NULL
+);
 -- Words that product names use, with how many chain items use them: for finding the word that a
 -- mistyped one was meant to be ("pini" -> "fini").
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;

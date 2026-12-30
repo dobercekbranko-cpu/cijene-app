@@ -3,23 +3,33 @@
 
   python health_report.py runs  [--last 10]      the latest runs, one line per chain
   python health_report.py stats                  table sizes, dead rows, writes per table
-  python health_report.py maintain [--full-stores]   weekly clean-up (VACUUM ANALYZE)
+  python health_report.py maintain [--full-stores] [--auto]   weekly clean-up
 All read DATABASE_URL.
 
 import_cijene.py calls record_and_check() at the end of every `load`. A run FAILS (exit
-code 3, so GitHub sends an e-mail) when, for a wanted chain:
-  * its store count or price-row count fell by more than 20 % since the previous load, or
-  * it is in none of the archives of the last few days (it "disappeared"), or
-  * the database is larger than 800 MB (Neon's free plan stops at 1 GB).
+code 3, so GitHub sends an e-mail) when:
+  * a wanted chain has over 20 % fewer stores or prices than usual for the third load in a row
+    (chains often leave half of their files out for a day; the stores keep their last prices, so
+    one such day is only a note), or
+  * three or more chains fall like that on the same day (then the fault is likely ours), or
+  * a wanted chain is in none of the archives of the last few days (it "disappeared"), or
+  * the database is larger than 950 MB (writing stops at 1 GB on Neon's free plan).
 Data that loaded fine stays loaded: each chain is committed on its own before the check.
 """
 import argparse
 import os
 import sys
 
-DROP_LIMIT = 0.20     # fail when a chain loses more than 20 % of its stores or prices
+DROP_LIMIT = 0.20     # a fall: a chain has over 20 % fewer stores or prices than usual
+DROP_LOADS = 3        # fail when a chain has been down for this many loads in a row
+DROP_CHAINS = 3       # or when this many chains fall on one day
+USUAL_LOADS = 10      # "usual" = the most in this many loads
 # Fail above this; Neon free plan: 1 GB per project. SIZE_ALARM_MB lets the test job try it.
-SIZE_LIMIT_MB = float(os.environ.get("SIZE_ALARM_MB") or 800)
+SIZE_LIMIT_MB = float(os.environ.get("SIZE_ALARM_MB") or 950)
+# The Sunday clean-up writes the big tables anew from this size on. A table needs its own size
+# as free space for that (the biggest about 250 MB), so it cannot wait for the alarm.
+COMPACT_FROM_MB = 800
+ROOM_MB = 990         # never let such a rewrite pass this size
 
 # Our own tables (schema.sql belongs to another part of the project; safe to run many times).
 TABLES_SQL = """
@@ -76,6 +86,25 @@ def pct(new, old):
     return f" ({(new - old) / old:+.0%})"
 
 
+def fall(now, before):
+    """now = (stores, prices) of this load, before = the same of the earlier loads, newest first.
+    -> (what fell, for how many loads in a row, this one included), or (None, 0)."""
+    usual = [max(b[i] or 0 for b in before) for i in (0, 1)]
+
+    def down(x):
+        return [i for i in (0, 1) if usual[i] and (x[i] or 0) < usual[i] * (1 - DROP_LIMIT)]
+    if not down(now):
+        return None, 0
+    loads = 1
+    for b in before:
+        if not down(b):
+            break
+        loads += 1
+    text = " and ".join(f"{now[i] or 0:,} {('stores', 'store prices')[i]} instead of {usual[i]:,} "
+                        f"({((now[i] or 0) - usual[i]) / usual[i]:+.0%})" for i in down(now))
+    return text, loads
+
+
 def record_and_check(conn, archive_date, cities, wanted, results, seconds, fallback_days):
     """results: {wanted chain: dict(status, chain, source_date, stores, price_rows, ...)}.
     Records the run, prints a summary (also to the GitHub job summary) and returns the
@@ -83,7 +112,7 @@ def record_and_check(conn, archive_date, cities, wanted, results, seconds, fallb
     ensure_tables(conn)
     cur = conn.cursor()
     size = db_mb(cur)
-    problems, warnings = [], []
+    problems, warnings, fallen = [], [], []
     for w in wanted:
         r = results.get(w) or {"status": "missing"}
         cur.execute(
@@ -91,15 +120,14 @@ def record_and_check(conn, archive_date, cities, wanted, results, seconds, fallb
                JOIN import_runs r ON r.id = c.run_id
                WHERE c.chain = %s AND c.status IN ('loaded', 'fallback') AND c.stores > 0
                  AND r.cities = %s
-               ORDER BY r.id DESC LIMIT 1""", (w, cities))
-        prev = cur.fetchone()
+               ORDER BY r.id DESC LIMIT %s""", (w, cities, USUAL_LOADS))
+        before = cur.fetchall()          # newest first
+        prev = before[0] if before else None
         st = r["status"]
         if st in ("loaded", "fallback") and prev:
-            for label, new, old in (("stores", r["stores"], prev[0]),
-                                    ("store prices", r["price_rows"], prev[1])):
-                if old and new < old * (1 - DROP_LIMIT):
-                    problems.append(f"{w}: {label} fell from {old:,} to {new:,} "
-                                    f"({(new - old) / old:+.0%}) since the load of {prev[2]}")
+            text, loads = fall((r["stores"], r["price_rows"]), before)
+            if text:
+                fallen.append((f"{w}: {text}", loads))
         if st == "missing":
             cur.execute("SELECT max(last_seen) FROM stores WHERE chain_code = %s", (r.get("chain") or w,))
             last = cur.fetchone()[0]
@@ -119,6 +147,14 @@ def record_and_check(conn, archive_date, cities, wanted, results, seconds, fallb
         if st == "skipped":
             problems.append(f"{w}: files incomplete in the archive ({r.get('note')})")
         r["prev"] = prev
+    today = [t for t, loads in fallen if loads == 1]
+    for text, loads in fallen:
+        if loads >= DROP_LOADS:
+            problems.append(f"{text}, for {loads} loads in a row")
+        elif loads == 1 and len(today) >= DROP_CHAINS:
+            problems.append(f"{text} ({len(today)} chains fell on the same day)")
+        else:
+            warnings.append(f"{text}; the missing stores keep their last prices")
     if size > SIZE_LIMIT_MB:
         problems.append(f"database is {size:.0f} MB, above the {SIZE_LIMIT_MB} MB alarm "
                         f"(Neon free plan stops at 1 GB)")
@@ -293,7 +329,7 @@ def pack_old_history(conn):
     print(f"older store prices packed: {old:,} rows are now {rows:,}, every price compared and the same")
 
 
-def maintain(db_url, full_stores, compact=False):
+def maintain(db_url, full_stores, compact=False, auto=False):
     import psycopg
 
     with psycopg.connect(db_url, prepare_threshold=None, autocommit=True) as conn:
@@ -303,14 +339,24 @@ def maintain(db_url, full_stores, compact=False):
         if compact:
             drop_old_lists(conn)
             pack_old_history(conn)
+        sizes = {t: b / 1e6 for t, b in conn.execute(
+            """SELECT relname, pg_total_relation_size(oid) FROM pg_class
+               WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace""")}
+        if auto and before > COMPACT_FROM_MB:
+            compact = True
         if full_stores:
             # stores is small (one row per store) but its product lists are rewritten daily;
             # VACUUM FULL gives that space back. It locks the table for a few seconds.
             conn.execute("VACUUM FULL stores")
         if compact:
-            # Writes the big tables anew without the holes that daily changes leave. Each table
-            # is locked while that runs (seconds), so this is only started by hand.
-            for t in [t for t in CHURN_TABLES if t != "stores"] + ["products"]:
+            # Writes the big tables anew without the holes that daily changes leave; nothing is
+            # lost. Each table is locked while that runs (seconds), and stands twice on the disk
+            # until it is done: the small ones first, and none that would not fit.
+            for t in sorted((t for t in CHURN_TABLES + ["products"] if t != "stores"), key=sizes.get):
+                size = db_mb(conn.cursor())
+                if size + sizes[t] > ROOM_MB:
+                    print(f"{t} left as it is: writing its {sizes[t]:.0f} MB anew does not fit beside {size:.0f} MB")
+                    continue
                 conn.execute(f"VACUUM (FULL, ANALYZE) {t}")
         after = db_mb(conn.cursor())
         print(f"maintenance done: database {before:.0f} MB -> {after:.0f} MB")
@@ -333,10 +379,11 @@ def main():
     ap.add_argument("--last", type=int, default=10)
     ap.add_argument("--full-stores", action="store_true")
     ap.add_argument("--compact", action="store_true", help="also rewrite the big tables to give unused space back")
+    ap.add_argument("--auto", action="store_true", help=f"do that when the database is over {COMPACT_FROM_MB} MB")
     a = ap.parse_args()
     db = os.environ.get("DATABASE_URL") or sys.exit("Set DATABASE_URL")
     if a.command == "maintain":
-        return maintain(db, a.full_stores, a.compact)
+        return maintain(db, a.full_stores, a.compact, a.auto)
     with psycopg.connect(db, prepare_threshold=None) as conn:
         if a.command == "runs":
             show_runs(conn, a.last)

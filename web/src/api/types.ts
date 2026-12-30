@@ -295,6 +295,34 @@ export interface HistoryResponse {
   approximate?: boolean
 }
 
+/** A product whose regular price moved a lot in the last 30 days. */
+export interface PriceMover {
+  key: ProductKey
+  name: string
+  brand: string | null
+  quantity: string | null
+  unit: string | null
+  /** Percent. */
+  change: number
+  /** The middle regular price over the chains, 30 days ago and now. */
+  old_price: number
+  new_price: number
+  chains: number
+}
+
+/** How regular food prices moved. All changes in percent since `from`. */
+export interface TrendsResponse {
+  from: IsoDate | null
+  until: IsoDate | null
+  change: number | null
+  points: { date: IsoDate; change: number }[]
+  departments: { name: string; change: number }[]
+  /** `from` is later for a chain whose prices we have for a shorter time. */
+  chains: { chain: string; chain_name: string; change: number; from: IsoDate }[]
+  up: PriceMover[]
+  down: PriceMover[]
+}
+
 export interface Place {
   name: string
   lat: number
@@ -335,4 +363,5 @@ export interface CijeneApi {
   categories(signal?: AbortSignal): Promise<CategoriesResponse>
   categoryProducts(code: string, q: NearQuery & { sort?: CategorySort; offset?: number }, signal?: AbortSignal): Promise<CategoryProductsResponse>
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>
+  trends(days: HistoryDays, signal?: AbortSignal): Promise<TrendsResponse>
 }

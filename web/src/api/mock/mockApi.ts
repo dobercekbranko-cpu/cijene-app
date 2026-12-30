@@ -16,6 +16,7 @@ import type {
   SimilarProduct,
   Store,
   StorePrice,
+  TrendsResponse,
   UnitPer,
 } from '../types'
 import { buildStoreBasket, money, rankStoreBaskets, MAX_BASKET_ITEMS, type StoreChoice } from '../../lib/basket'
@@ -220,6 +221,28 @@ function wait<T>(value: () => T, signal?: AbortSignal, ms = 220): Promise<T> {
       reject(new DOMException('Aborted', 'AbortError'))
     })
   })
+}
+
+/** Made-up trend for the sample screens. */
+function sampleTrends(days: number): TrendsResponse {
+  const day = (back: number) => new Date(Date.now() - back * 86400e3).toISOString().slice(0, 10)
+  const known = Math.min(days, 36)
+  const points = Array.from({ length: known + 1 }, (_, i) => ({ date: day(known - i), change: Math.round((i * 0.03 + Math.sin(i / 4) * 0.12) * 100) / 100 }))
+  const mover = (i: number, change: number) => {
+    const p = PRODUCTS[i % PRODUCTS.length]
+    const old_price = 2 + (i % 5) * 0.6
+    return { key: keyOf(p), name: p.name, brand: p.brand, quantity: p.quantity, unit: p.unit, change, old_price, new_price: Math.round(old_price * (100 + change)) / 100, chains: 3 + (i % 4) }
+  }
+  return {
+    from: day(known),
+    until: day(0),
+    change: points[points.length - 1].change,
+    points,
+    departments: [['Slatko i slano', 1.9], ['Mliječno i jaja', 1.4], ['Kruh i peciva', 0.8], ['Meso i riba', 0.5], ['Pića', 0], ['Voće i povrće', -1.2]].map(([name, change]) => ({ name: String(name), change: Number(change) })),
+    chains: [['konzum', 'Konzum', 1.3, known], ['spar', 'Spar', 0.9, known], ['lidl', 'Lidl', 0.4, known], ['kaufland', 'Kaufland', -0.2, 8]].map(([chain, chain_name, change, back]) => ({ chain: String(chain), chain_name: String(chain_name), change: Number(change), from: day(Math.min(known, Number(back))) })),
+    up: [22.5, 18, 14.4, 12, 9.1, 7.7].map((c, i) => mover(i, c)),
+    down: [-25, -16.7, -11, -8.3].map((c, i) => mover(i + 7, c)),
+  }
 }
 
 function historySeries(p: MockProduct, days: number): HistorySeries[] {
@@ -479,6 +502,8 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
       ),
 
     history: (key, days, signal) => wait(() => ({ series: historySeries(mustFind(key), days), approximate: true }), signal, ms),
+
+    trends: (days, signal) => wait(() => sampleTrends(days), signal, ms),
 
     places: (q, signal) =>
       wait(

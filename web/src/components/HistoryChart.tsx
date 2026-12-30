@@ -1,23 +1,17 @@
-import { useId, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useApp } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 import { formatDateLong, formatDateShort, formatEur } from '../lib/format'
 import type { HistoryDays, HistorySeries } from '../api'
 import { ErrorNote, Spinner, chainColor } from './bits'
-
-const RANGES: { days: HistoryDays; label: string }[] = [
-  { days: 30, label: '30 dana' },
-  { days: 90, label: '90 dana' },
-  { days: 365, label: 'Godina' },
-]
+import { RangeChoice } from './RangeChoice'
 
 /** Lowest price per chain per day. A text summary goes with it for screen readers. */
 export function HistoryChart({ productKey }: { productKey: string }) {
   const { api, meta } = useApp()
   const nameOf = (code: string) => meta?.chains.find((c) => c.code === code)?.name ?? code.charAt(0).toUpperCase() + code.slice(1)
   const [days, setDays] = useState<HistoryDays>(90)
-  const name = useId()
   const [tries, setTries] = useState(0)
   const state = useAsync((s) => api.history(productKey, days, s), [productKey, days, tries])
 
@@ -28,22 +22,7 @@ export function HistoryChart({ productKey }: { productKey: string }) {
       </h2>
       <p className="mt-1 text-sm text-ink-soft">Približno: najniža cijena u svakom lancu, po danu.</p>
 
-      <fieldset className="mt-3">
-        <legend className="sr-only">Razdoblje</legend>
-        <div className="grid grid-cols-3 rounded-lg border-2 border-ink">
-          {RANGES.map((r) => (
-            <label
-              key={r.days}
-              className={`flex min-h-11 cursor-pointer items-center justify-center font-semibold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-sea ${
-                days === r.days ? 'bg-ink text-white' : 'text-ink-soft'
-              }`}
-            >
-              <input type="radio" name={name} value={r.days} checked={days === r.days} onChange={() => setDays(r.days)} className="sr-only" />
-              {r.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <RangeChoice days={days} onChange={setDays} />
 
       {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Učitavam povijest cijena…" />}

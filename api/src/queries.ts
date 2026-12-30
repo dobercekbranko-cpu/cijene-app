@@ -1165,3 +1165,59 @@ export async function history(sql: Sql, pid: number, days: number) {
   return { approximate: true, series: [...series.values()] };
 }
 
+
+// ---------------------------------------------------------------- how prices move
+
+const percent = (log: number) => Math.round((Math.exp(log) - 1) * 10000) / 100;
+
+/** Changes of regular food prices since `days` days before the newest one (price_trend.py). */
+export async function trends(sql: Sql, days: number) {
+  const [rows, movers] = await Promise.all([
+    sql`
+      WITH span AS (
+        SELECT max(day) AS until, greatest(max(day) - ${days}::int, min(day)) AS since FROM price_trend WHERE kind = 'all'
+      ),
+      own AS (SELECT kind, name, min(day) AS first FROM price_trend GROUP BY kind, name)
+      SELECT t.kind, t.name, c.name AS chain_name, t.day::text AS date, greatest(o.first, s.since)::text AS since,
+             s.since::text AS span_from, s.until::text AS span_until,
+             CASE WHEN t.day > s.since THEN t.change ELSE 0 END::float8 AS change
+      FROM span s JOIN price_trend t ON t.day BETWEEN s.since AND s.until
+      JOIN own o ON o.kind = t.kind AND o.name = t.name
+      LEFT JOIN chains c ON t.kind = 'chain' AND c.code = t.name
+      ORDER BY t.kind, t.name, t.day`,
+    sql`
+      SELECT p.id, p.name, p.brand, p.size_amount::float8 AS amount, p.size_unit, m.change::float8 AS change,
+             m.old_price::float8 AS old_price, m.new_price::float8 AS new_price, m.chains
+      FROM price_movers m JOIN products p ON p.id = m.product_id ORDER BY abs(m.change) DESC, p.id`,
+  ]);
+  if (!rows.length) return { from: null, until: null, change: null, points: [], departments: [], chains: [], up: [], down: [] };
+  const sums = new Map<string, { row: any; sum: number }>();
+  const points: { date: string; change: number }[] = [];
+  for (const r of rows as any[]) {
+    const s = sums.get(r.kind + r.name) ?? { row: r, sum: 0 };
+    s.sum += r.change;
+    sums.set(r.kind + r.name, s);
+    if (r.kind === "all") points.push({ date: r.date, change: percent(s.sum) });
+  }
+  const of = (kind: string) => [...sums.values()].filter((s) => s.row.kind === kind).sort((a, b) => b.sum - a.sum);
+  const product = (r: any) => ({
+    key: `p:${r.id}`,
+    name: tidyName(r.name, r.brand),
+    brand: tidyBrand(r.brand),
+    ...(niceSize(r.amount, r.size_unit) ?? { quantity: null, unit: null }),
+    change: Math.round(r.change * 1000) / 10,
+    old_price: r.old_price,
+    new_price: r.new_price,
+    chains: r.chains,
+  });
+  return {
+    from: rows[0].span_from,
+    until: rows[0].span_until,
+    change: points[points.length - 1].change,
+    points,
+    departments: of("department").map((s) => ({ name: s.row.name, change: percent(s.sum) })),
+    chains: of("chain").map((s) => ({ chain: s.row.name, chain_name: s.row.chain_name, change: percent(s.sum), from: s.row.since })),
+    up: movers.filter((r: any) => r.change > 0).map(product),
+    down: movers.filter((r: any) => r.change < 0).map(product),
+  };
+}

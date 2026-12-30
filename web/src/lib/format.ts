@@ -6,6 +6,19 @@ export function formatEur(n: number): string {
   return `${num.format(n)}\u00a0€`
 }
 
+const pct = new Intl.NumberFormat('hr-HR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** "+1,4 %", "−0,3 %", "0,0 %". */
+export function formatChange(percent: number): string {
+  const n = Math.round(percent * 10) / 10
+  return `${n > 0 ? '+' : n < 0 ? '−' : ''}${pct.format(Math.abs(n))}\u00a0%`
+}
+
+/** "1,4 %" */
+export function formatPercent(percent: number): string {
+  return `${pct.format(Math.abs(percent))}\u00a0%`
+}
+
 /** "1,29" (no currency sign, for the big tag where € is drawn separately) */
 export function formatAmount(n: number): string {
   return num.format(n)

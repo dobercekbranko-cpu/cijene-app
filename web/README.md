@@ -30,6 +30,8 @@ weak signal with what it has already loaded, and the same code is the Android ap
   the news on the first screen. The rule is `src/lib/priceNews.ts`; the Java copy is tested with the same rows
   (`priceNews.cases.txt`).
 - **Letci i gorivo**: links to the chains' official leaflets and to the ministry's fuel price search.
+- **Kretanje cijena**: how regular food prices moved, together, by department and by chain, and the biggest
+  rises and falls. It says how it is counted and that it is no official inflation.
 - **Moji podaci** (my data): the "data lives only on this device" note, Google sign-in (coming
   soon, button disabled), install button, where prices come from, and deleting local data.
 - Every price shows its publication date; the footer always says "Podaci: Cijene.dev".
