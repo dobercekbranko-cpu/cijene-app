@@ -128,19 +128,22 @@ jobs:
         timeout-minutes: 15
         run: python -I osm_shops.py ${{ inputs.shops_only == 'try' && '--dry' || '' }}
 
-      - name: Match products, rebuild similar groups and look up photos
+      - name: Match products, rebuild similar groups, work out how prices move
         # Only new or changed products are matched (about 30 s); names, categories, packs and groups
-        # are worked out anew from all names (about 12 minutes); photos come from Open Food
-        # Facts at most 1 request per second, up to 1,000 a day, stopping after 20 minutes
-        # (their answers are often slow; the rest waits for the next day). -u shows progress live.
+        # are worked out anew from all names (about 7 minutes). -u shows progress live.
         if: ${{ !cancelled() && !inputs.clean_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
         timeout-minutes: 60
         run: |
           python -u match_products.py run --regroup
           python -u price_trend.py run
-          [ "$QUICK" = true ] || python -u product_photos.py fill --limit 1000 --max-minutes 20
-        env:
-          QUICK: ${{ inputs.quick || inputs.match_only }}
+
+      - name: Product photos from the Open Food Facts lists (every four weeks)
+        # Reads the lists that Open Food Facts and its sisters publish for this (about 1 GB, a few
+        # minutes) and keeps the addresses of the photos of our products. Never fails the job.
+        if: ${{ !cancelled() && !inputs.clean_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
+        continue-on-error: true
+        timeout-minutes: 45
+        run: python -u product_photos.py bulk --if-due
 
       - name: Weekly clean-up (Sundays)
         # VACUUM makes the space of rows rewritten during the week reusable; VACUUM FULL on

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Product photos (table product_photos, see schema.sql).
 
-  python product_photos.py fill [--limit 1000]           look up photos for products that have none yet
+  python product_photos.py bulk [--if-due]                photos for all products, from the published product lists
+  python product_photos.py fill [--limit 1000]           look single products up (new ones, between two bulk runs)
   python product_photos.py remove --product 123 [--reason "request from ..."]
   python product_photos.py remove --gtin 3850104047019    same, found by barcode
   python product_photos.py remove --url https://...       same, found by photo address
@@ -12,7 +13,9 @@ All commands read DATABASE_URL. Run `match_products.py run` first: photos hang o
 
 Sources, in the order the app prefers them (view product_image):
   1. manufacturer   not filled yet (manufacturer packshots, when we get them)
-  2. openfoodfacts  filled here. Open Food Facts, looked up by barcode. Their photos are
+  2. openfoodfacts and its sisters openbeautyfacts, openpetfoodfacts, openproductsfacts: filled
+                    here by barcode. `bulk` reads the lists that they publish every night for this
+                    purpose (about 1 GB, read as it arrives and not stored). Their photos are
                     CC BY-SA 3.0 (credit "Open Food Facts contributors" and link source_page;
                     the app must show that credit next to the photo). API rules followed: one
                     request at a time, at most 60 product lookups per minute (their limit is 100),
@@ -24,6 +27,7 @@ Removal on request is one command (remove). It marks the photo removed and, unle
 given, adds a 'blocked' row so that no source can add a photo for that product again.
 """
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -37,6 +41,85 @@ OFF_PAGE = "https://world.openfoodfacts.org/product/{code}"
 OFF_LICENCE = "CC BY-SA 3.0, Open Food Facts contributors"
 DELAY = 1.0           # seconds between requests: 60 per minute (their limit: 100 per minute)
 RETRY_DAYS = 60
+
+
+# The published lists: tab-separated, one product a line, columns named in the first line.
+LISTS = [(name, f"https://static.{site}.org/data/en.{site}.org.products.csv.gz", site) for name, site in
+         (("openfoodfacts", "openfoodfacts"), ("openbeautyfacts", "openbeautyfacts"),
+          ("openpetfoodfacts", "openpetfoodfacts"), ("openproductsfacts", "openproductsfacts"))]
+CREDITS = {"openfoodfacts": "Food", "openbeautyfacts": "Beauty", "openpetfoodfacts": "Pet Food", "openproductsfacts": "Products"}
+DUE_DAYS = 27
+
+
+def our_gtin(code):
+    """A code of their lists as our barcodes are written: 13 digits (or 14)."""
+    code = code.strip()
+    return code.lstrip("0").rjust(13, "0") if code.isdigit() and 8 <= len(code) <= 14 and code.strip("0") else None
+
+
+def photos_in(lines, site, wanted):
+    """(gtin, code, photo, small photo) of the wanted barcodes in one of the lists (lines of bytes)."""
+    lines = iter(lines)
+    head = next(lines).decode("utf-8", "replace").rstrip("\r\n").split("\t")
+    at = [head.index(c) for c in ("code", "image_url", "image_small_url")]
+    ours = f"https://images.{site}.org/"
+    for line in lines:
+        cells = line.split(b"\t", max(at) + 1)
+        if len(cells) <= max(at):
+            continue
+        code = cells[at[0]].decode("ascii", "replace")
+        gtin = our_gtin(code)
+        if gtin not in wanted:
+            continue
+        big, small = (cells[i].decode("utf-8", "replace").strip() for i in at[1:])
+        if big.startswith(ours) and len(big) < 300:
+            yield gtin, code.strip(), big, small if small.startswith(ours) and len(small) < 300 else None
+
+
+def bulk(if_due):
+    from import_cijene import fetch_packed
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT max(checked) < current_date - %s, max(checked) FROM product_photos WHERE source = 'openproductsfacts'", (DUE_DAYS,))
+        due, last = cur.fetchone()
+        if if_due and last and not due:
+            print(f"photo lists were read on {last}: nothing to do yet")
+            return
+        wanted = {g for (g,) in fetch_packed(cur, "SELECT gtin FROM products WHERE gtin IS NOT NULL")}
+        conn.commit()
+    print(f"{len(wanted):,} barcodes")
+    failed = []
+    for source, url, site in LISTS:
+        found = {}
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=120) as r, gzip.GzipFile(fileobj=r) as lines:
+                for row in photos_in(lines, site, wanted):
+                    found[row[0]] = row
+        except (urllib.error.URLError, OSError, EOFError, ValueError, StopIteration) as e:
+            print(f"{source}: {type(e).__name__} {e}; its photos stay as they are")
+            failed.append(source)
+            continue
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("CREATE TEMP TABLE new_photos (gtin text PRIMARY KEY, code text, image_url text, thumb_url text) ON COMMIT DROP")
+            with cur.copy("COPY new_photos FROM STDIN") as cp:
+                for row in found.values():
+                    cp.write_row(row)
+            cur.execute("""
+                INSERT INTO product_photos (product_id, gtin, source, image_url, thumb_url, source_page, licence, checked)
+                SELECT p.id, n.gtin, %s, n.image_url, n.thumb_url, %s || n.code, %s, current_date
+                FROM new_photos n JOIN products p ON p.gtin = n.gtin
+                WHERE NOT EXISTS (SELECT 1 FROM product_photos b WHERE b.product_id = p.id AND b.source = 'blocked')
+                ON CONFLICT (product_id, source) DO UPDATE SET
+                  gtin = EXCLUDED.gtin, image_url = EXCLUDED.image_url, thumb_url = EXCLUDED.thumb_url,
+                  source_page = EXCLUDED.source_page, licence = EXCLUDED.licence, checked = EXCLUDED.checked
+                WHERE NOT product_photos.removed""",
+                (source, f"https://world.{site}.org/product/", f"CC BY-SA 3.0, Open {CREDITS[source]} Facts contributors"))
+            print(f"{source}: {len(found):,} photos of our products, {cur.rowcount:,} written")
+            conn.commit()
+    with connect() as conn, conn.cursor() as cur:
+        stats(cur)
+    if len(failed) == len(LISTS):
+        sys.exit("none of the lists could be read")
 
 
 def connect():
@@ -233,6 +316,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("bulk")
+    b.add_argument("--if-due", action="store_true", help=f"only when the last time was over {DUE_DAYS} days ago")
     f = sub.add_parser("fill")
     f.add_argument("--limit", type=int, default=1000)
     f.add_argument("--delay", type=float, default=DELAY)
@@ -249,7 +334,9 @@ def main():
             r.add_argument("--source")
     sub.add_parser("stats")
     a = ap.parse_args()
-    if a.cmd == "fill":
+    if a.cmd == "bulk":
+        bulk(a.if_due)
+    elif a.cmd == "fill":
         fill_openfoodfacts(a.limit, max(a.delay, 0.6), a.max_minutes)   # never faster than 100 per minute
     elif a.cmd == "remove":
         remove(a)

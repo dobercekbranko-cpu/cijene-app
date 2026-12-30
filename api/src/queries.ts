@@ -164,7 +164,7 @@ function productJoins(sql: Sql) {
                        FROM product_image WHERE product_id = p.id) img ON true`;
 }
 
-const SOURCE_NAMES: Record<string, string> = { openfoodfacts: "Open Food Facts", manufacturer: "proizvođač" };
+const SOURCE_NAMES: Record<string, string> = { openfoodfacts: "Open Food Facts", openbeautyfacts: "Open Beauty Facts", openpetfoodfacts: "Open Pet Food Facts", openproductsfacts: "Open Products Facts", manufacturer: "proizvođač" };
 
 function imageCredit(r: any): string | null {
   if (!r.image_url) return null;

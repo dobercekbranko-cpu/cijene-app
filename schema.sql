@@ -335,7 +335,7 @@ CREATE TABLE IF NOT EXISTS product_match_review (
   UNIQUE (kind, item_id, candidate_item_id)
 );
 
--- Photos. source: 'openfoodfacts' now; later e.g. 'manufacturer'
+-- Photos. source: 'openfoodfacts' and its sister lists; later e.g. 'manufacturer'
 -- (see product_photos.py). image_url NULL = looked up, nothing found.
 -- source 'blocked' + removed = removed on request: no source may add a photo again.
 CREATE TABLE IF NOT EXISTS product_photos (
