@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/look" && cp scripts/look.mjs scripts/receipt-picture.mjs "$RUNNER_TEMP/look/" && cd "$RUNNER_TEMP/look"
           npm init -y > /dev/null
-          npm install --no-audit --no-fund playwright@1 @axe-core/playwright @zxing/library@0.23.0@4
+          npm install --no-audit --no-fund playwright@1 @axe-core/playwright@4 @zxing/library@0.23.0
           npx playwright install --with-deps chromium
       - name: Open every screen
         env:

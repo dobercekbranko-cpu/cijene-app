@@ -1,5 +1,7 @@
 // Draws a receipt of today as a photo: on a dark table, askew, with a shadow across it and noise.
-import { MultiFormatWriter, BarcodeFormat } from '@zxing/library'
+import zxing from '@zxing/library'
+
+const { MultiFormatWriter, BarcodeFormat } = zxing
 
 export async function takeReceipt(page, withCode) {
   const [y, m, d] = new Date().toISOString().slice(0, 10).split('-')
