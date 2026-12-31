@@ -19,7 +19,8 @@ export default function TrendsPage() {
       <div>
         <PageTitle>Kretanje cijena</PageTitle>
         <p className="mt-2 text-ink-soft">Redovne cijene hrane i pića u svim lancima, bez akcija.</p>
-        <RangeChoice days={days} onChange={setDays} />
+        {/* Longer periods are on the page "Cijene kroz godine", counted in a way that holds over years. */}
+        <RangeChoice days={days} onChange={setDays} most={90} />
         <Link to="/inflacija" className="mt-2 inline-flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
           Cijene od svibnja 2025., obala i unutrašnjost
         </Link>

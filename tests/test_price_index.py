@@ -49,6 +49,8 @@ class LongIndex(unittest.TestCase):
         self.assertEqual(len(set(a) & set(b)), pi.STORES - 1)
         # A chain that suddenly names a thousand shops: the ones read so far stay.
         self.assertEqual(set(pi.pick({str(i): "coast" for i in range(1000)}, a)), set(a))
+        # Shops that were missing for a day come back before those that stood in for them.
+        self.assertEqual(set(pi.pick({str(i): "coast" for i in range(100)}, [*a, *(s for s in b if s not in a)])), set(a))
 
     def test_changes(self):
         index = pi.Index()

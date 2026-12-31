@@ -31,6 +31,6 @@ const RANGES: { value: HistoryDays; label: string }[] = [
 ]
 
 /** How far back a chart goes. */
-export function RangeChoice({ days, onChange }: { days: HistoryDays; onChange: (d: HistoryDays) => void }) {
-  return <Segments legend="Razdoblje" options={RANGES} value={days} onChange={onChange} />
+export function RangeChoice({ days, onChange, most = 365 }: { days: HistoryDays; onChange: (d: HistoryDays) => void; most?: HistoryDays }) {
+  return <Segments legend="Razdoblje" options={RANGES.filter((r) => r.value <= most)} value={days} onChange={onChange} />
 }

@@ -55,6 +55,7 @@ FOOD_BELOW = 100        # as in price_trend.py
 TOO_MUCH = 3.0          # three times a product's middle price or a third of it: surely a wrong price
 ENOUGH = 5              # products a department of a chain needs on a day
 LATER = 3               # a chain missing on a sample day is taken from one of the next days
+HALF = 0.5              # ... and so is one with prices of less than half its usual products (holidays)
 REGIONS = ("all", "coast", "inland")
 DEPARTMENT = {code: dep for i, dep, code, _ in catalog.CATEGORIES if i < FOOD_BELOW}
 
@@ -73,10 +74,11 @@ def region(zipcode):
 
 
 def pick(stores, before=()):
-    """stores: {id: region} -> the shops to read: those read before while they exist, then others."""
-    out = {}
+    """stores: {id: region} -> the shops to read: those read before (`before`, in that order) while
+    they exist, then others."""
+    out, rank = {}, {s: i for i, s in enumerate(before)}
     for r in ("coast", "inland"):
-        ids = sorted((s for s, x in stores.items() if x == r), key=lambda s: (s not in before, hashlib.md5(s.encode()).hexdigest()))
+        ids = sorted((s for s, x in stores.items() if x == r), key=lambda s: (rank.get(s, len(rank)), hashlib.md5(s.encode()).hexdigest()))
         out.update({s: r for s in ids[:STORES]})
     return out
 
@@ -171,8 +173,9 @@ def archive(day):
     return _open[day]
 
 
-def read_one(day, chain, before):
-    """What read_chain gives for the sample day, or for the first of the next days that has the chain."""
+def read_one(day, chain, before, usual):
+    """What read_chain gives for the sample day, or for the first of the next days that has the chain
+    with enough products. usual: {region: products on the day before}."""
     trouble = []
     for k in range(LATER + 1):
         d = day + dt.timedelta(days=k)
@@ -183,9 +186,9 @@ def read_one(day, chain, before):
             if len(files.get(chain, ())) < 3:
                 continue
             got = read_chain(zf, files[chain], _departments, towns, before)
-            if got[0]["coast"] or got[0]["inland"]:
+            if any(got[0].values()) and all(len(got[0][r]) >= HALF * n for r, n in usual.items()):
                 return got, trouble
-            trouble.append(f"{chain} on {d}: no regular price of food")
+            trouble.append(f"{chain} on {d}: only {len(got[0]['coast']):,} products on the coast and {len(got[0]['inland']):,} inland, left out")
         except (OSError, ValueError, zipfile.BadZipFile, KeyError) as e:
             trouble.append(f"{chain} on {d}: {type(e).__name__} {e}")
     return None, trouble
@@ -277,6 +280,15 @@ class Index:
         self.shops = defaultdict(dict)      # chain -> {region: number of shops}
         self.read_shops = {}                # chain -> the shops read
 
+    def usual(self, chain):
+        """{region: products with a price on the last day that has the chain}"""
+        out = {}
+        for r in ("coast", "inland"):
+            if (chain, r) in self.tables:
+                counts = (self.tables[chain, r].cents > 0).sum(axis=0)
+                out[r] = int(counts[counts > 0][-1]) if counts.any() else 0
+        return out
+
     @functools.cached_property
     def workers(self):
         """The chains of a day are read side by side, each in a process of its own."""
@@ -285,7 +297,9 @@ class Index:
     def add(self, day, chains):
         """chains: {chain: what read_chain gives}. A chain that is not there gets an empty column."""
         for chain, (_, shops, _, chosen) in chains.items():
-            self.shops[chain], self.read_shops[chain] = shops, chosen
+            self.shops[chain] = shops
+            old = self.read_shops.get(chain, [])
+            self.read_shops[chain] = old + [s for s in chosen if s not in old]
         for key in {(c, r) for c in chains for r in ("coast", "inland")} | set(self.tables):
             table = self.tables.setdefault(key, Table(cents=np.zeros((0, len(self.days)), np.int32)))
             prices, _, deps, _ = chains.get(key[0], ({}, None, {}, None))
@@ -369,7 +383,7 @@ class Index:
 
     def read(self, day):
         t0, chains = time.time(), {}
-        for chain, (got, trouble) in zip(CHAINS, self.workers.map(read_one, repeat(day), CHAINS, [self.read_shops.get(c, ()) for c in CHAINS])):
+        for chain, (got, trouble) in zip(CHAINS, self.workers.map(read_one, repeat(day), CHAINS, [self.read_shops.get(c, ()) for c in CHAINS], map(self.usual, CHAINS))):
             for x in trouble:
                 print(f"  {x}")
             if got:
