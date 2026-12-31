@@ -93,11 +93,11 @@ export default function FollowedPage() {
                   </ul>
                 </section>
               ))}
-              <ComingSoon keys={followed.map((f) => f.key)} />
             </>
           )}
           {add.dialog}
           <AlertSwitch />
+          <ComingSoon keys={followed.map((f) => f.key)} />
         </>
       )}
     </div>
