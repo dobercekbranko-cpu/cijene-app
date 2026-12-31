@@ -323,6 +323,25 @@ export interface TrendsResponse {
   down: PriceMover[]
 }
 
+export interface Leaflet {
+  title: string
+  /** null: the chain names only the month, and `valid_to` is its last day. */
+  valid_from: IsoDate | null
+  valid_to: IsoDate
+  /** Where the chain itself shows it. */
+  url: string
+  /** A viewer that may be shown inside the app. */
+  frame_url: string | null
+  /** All pages as pictures on the chain's site, or none. */
+  pictures: string[]
+  cover: string | null
+}
+
+/** The chains' current leaflets; `readable` is false when a chain's site does not let us read them. */
+export interface LeafletsResponse {
+  chains: { chain: string; chain_name: string; page: string; readable: boolean; checked: IsoDate; leaflets: Leaflet[] }[]
+}
+
 export interface Place {
   name: string
   lat: number
@@ -364,4 +383,5 @@ export interface CijeneApi {
   categoryProducts(code: string, q: NearQuery & { sort?: CategorySort; offset?: number }, signal?: AbortSignal): Promise<CategoryProductsResponse>
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>
   trends(days: HistoryDays, signal?: AbortSignal): Promise<TrendsResponse>
+  leaflets(signal?: AbortSignal): Promise<LeafletsResponse>
 }

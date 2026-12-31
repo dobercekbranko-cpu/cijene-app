@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useApp, useNear } from '../state/AppState'
 import { useAsync } from '../lib/useAsync'
 import { formatDistance, formatEur, formatSize, plural, sizeNote } from '../lib/format'
@@ -17,7 +17,8 @@ const LIMIT = 100
 export default function OffersPage() {
   const { api, meta } = useApp()
   const near = useNear()
-  const [chain, setChain] = useState('')
+  const [search] = useSearchParams()
+  const [chain, setChain] = useState(search.get('lanac') ?? '')
   const [category, setCategory] = useState('')
   const [tries, setTries] = useState(0)
   const id = [near?.id, chain, category].join()

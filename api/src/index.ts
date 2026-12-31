@@ -161,6 +161,9 @@ app.get("/api/v1/products/:key/history", async (c) => {
 // How food prices move: together, by department and by chain, and the biggest rises and falls.
 app.get("/api/v1/trends", async (c) => ok(c, await q.trends(db(c), v.historyDays(c.req.query("days"))), 3600));
 
+// The chains' current leaflets, shown from the chains' own sites.
+app.get("/api/v1/leaflets", async (c) => ok(c, await q.leaflets(db(c)), 3600));
+
 const MAX_BODY_BYTES = 32 * 1024;
 
 app.post("/api/v1/basket", async (c) => {

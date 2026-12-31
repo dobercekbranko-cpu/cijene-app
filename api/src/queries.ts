@@ -1221,3 +1221,21 @@ export async function trends(sql: Sql, days: number) {
     down: movers.filter((r: any) => r.change < 0).map(product),
   };
 }
+
+/** The current leaflets of every chain, and the page of each chain that has them. */
+export async function leaflets(sql: Sql) {
+  const rows = await sql`
+    WITH today AS (SELECT (now() AT TIME ZONE 'Europe/Zagreb')::date AS day)
+    SELECT p.chain_code AS chain, c.name AS chain_name, p.page, p.state, p.checked::text AS checked,
+           l.title, l.valid_from::text AS valid_from, l.valid_to::text AS valid_to, l.url, l.frame_url, l.pictures, l.cover
+    FROM leaflet_pages p CROSS JOIN today JOIN chains c ON c.code = p.chain_code
+    LEFT JOIN leaflets l ON l.chain_code = p.chain_code AND l.valid_to >= today.day
+    ORDER BY c.name, coalesce(l.valid_from, date_trunc('month', l.valid_to)::date), l.valid_to, l.url`;
+  const chains = new Map<string, any>();
+  for (const r of rows as any[]) {
+    let c = chains.get(r.chain);
+    if (!c) chains.set(r.chain, (c = { chain: r.chain, chain_name: r.chain_name, page: r.page, readable: r.state === "ok" || r.state === "none", checked: r.checked, leaflets: [] }));
+    if (r.url) c.leaflets.push({ title: r.title, valid_from: r.valid_from, valid_to: r.valid_to, url: r.url, frame_url: r.frame_url, pictures: r.pictures ?? [], cover: r.cover });
+  }
+  return { chains: [...chains.values()] };
+}

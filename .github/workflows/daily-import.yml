@@ -137,6 +137,13 @@ jobs:
           python -u match_products.py run --regroup
           python -u price_trend.py run
 
+      - name: The chains' current leaflets
+        # Addresses only, from the chains' own pages; one page at a time. Never fails the job.
+        if: ${{ !cancelled() && !inputs.clean_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: python -u leaflets.py run
+
       - name: Product photos from the Open Food Facts lists (every four weeks)
         # Reads the lists that Open Food Facts and its sisters publish for this (about 1 GB, a few
         # minutes) and keeps the addresses of the photos of our products. Never fails the job.

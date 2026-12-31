@@ -329,7 +329,7 @@ function Menu() {
         <Item to="/kartice" title="Kartice vjernosti" about={n(s.cards) ? `${n(s.cards)} spremljeno` : 'Barkod za blagajnu na mobitelu'} />
         <Item to="/potrosnja" title="Potrošnja" about="Kupnje i mjesečni plan" />
         <Item to="/kretanje-cijena" title="Kretanje cijena" about="Što poskupljuje, a što pojeftinjuje" />
-        <Item to="/letci" title="Letci i gorivo" about="Službene stranice lanaca i cijene goriva" />
+        <Item to="/letci" title="Letci i gorivo" about="Aktualni letci lanaca i cijene goriva" />
       </ul>
     </nav>
   )

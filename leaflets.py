@@ -234,7 +234,9 @@ def plain(text):
 
 def title(text, otherwise="Katalog"):
     """The chain's title without dates and paper sizes: "KATALOG 52 - A4x32 - 27.12.-31.12.2026" -> "Katalog 52"."""
-    t = _span.sub(" ", plain(text))
+    t = _month_word.sub(lambda m: f"{next(i for i, w in enumerate(MONTHS, 1) if m[1].lower() == w)}.", plain(text))
+    t = _span.sub(" ", t)
+    t = re.sub(r"(?:,|\s+od)?\s+\d{1,2}\.\s?\d{1,2}\.?$", " ", t.strip())
     t = re.sub(r"\bA\d\s*x\s*\d+\b", " ", t)
     t = re.sub(r"\s+", " ", t)
     t = re.sub(r"(?:\s*[-–.,]\s*|\s+(?:od|vrijedi|traje))+$", "", t.strip(), flags=re.I).strip(" -–")
@@ -451,7 +453,7 @@ def read(chain, today):
             continue
         if not (x.get("url") or "").startswith("https://"):
             continue
-        pictures = [p for p in x.get("pictures") or [] if p.startswith("https://")]
+        pictures = [p for p in dict.fromkeys(x.get("pictures") or []) if p.startswith("https://")]
         frame, cover = x.get("frame"), x.get("cover") or (pictures[0] if pictures else None)
         if frame and not pictures:
             try:

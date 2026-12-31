@@ -22,6 +22,7 @@ const RecipesPage = lazy(() => import('./pages/Recipes'))
 const RecipePage = lazy(() => import('./pages/Recipe'))
 const WeekPlanPage = lazy(() => import('./pages/WeekPlan'))
 const LeafletsPage = lazy(() => import('./pages/Leaflets'))
+const LeafletPage = lazy(() => import('./pages/Leaflet'))
 const TrendsPage = lazy(() => import('./pages/Trends'))
 const MapPage = lazy(() => import('./pages/MapPage'))
 
@@ -75,6 +76,7 @@ export default function App() {
               <Route path="/recepti/:id" element={<RecipePage />} />
               <Route path="/tjedni-plan" element={<WeekPlanPage />} />
               <Route path="/letci" element={<LeafletsPage />} />
+              <Route path="/letci/:chain/:nr" element={<LeafletPage />} />
               <Route path="/kretanje-cijena" element={<TrendsPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

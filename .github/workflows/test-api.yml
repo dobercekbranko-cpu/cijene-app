@@ -78,6 +78,13 @@ jobs:
         run: |
           python match_products.py run
           python price_trend.py run
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO leaflet_pages VALUES ('konzum', 'https://example.com/', 'ok', current_date), ('spar', 'https://example.com/', 'refused', current_date);
+          INSERT INTO leaflets VALUES
+            ('konzum', 'https://example.com/a', 'Vrijedi', current_date - 2, current_date + 3, 'https://example.com/v', NULL, NULL),
+            ('konzum', 'https://example.com/b', 'Uskoro', current_date + 4, current_date + 9, NULL, '{https://example.com/1.jpg,https://example.com/2.jpg}', NULL),
+            ('konzum', 'https://example.com/c', 'Prošlo', current_date - 9, current_date - 2, NULL, NULL, NULL);
+          SQL
           python match_products.py stats
 
       - name: A few product photos (Open Food Facts; optional, a failure does not stop the test)

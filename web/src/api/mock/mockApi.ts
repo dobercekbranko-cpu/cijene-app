@@ -17,6 +17,7 @@ import type {
   Store,
   StorePrice,
   TrendsResponse,
+  LeafletsResponse,
   UnitPer,
 } from '../types'
 import { buildStoreBasket, money, rankStoreBaskets, MAX_BASKET_ITEMS, type StoreChoice } from '../../lib/basket'
@@ -224,6 +225,27 @@ function wait<T>(value: () => T, signal?: AbortSignal, ms = 220): Promise<T> {
 }
 
 /** Made-up trend for the sample screens. */
+/** Drawn pages: no chain's leaflet is in the sample data. */
+function sampleLeaflets(): LeafletsResponse {
+  const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
+  const drawn = (n: number, color: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420"><rect width="300" height="420" fill="${color}"/><rect x="24" y="96" width="252" height="300" rx="8" fill="#fff"/><text x="24" y="60" font-family="sans-serif" font-size="34" font-weight="700" fill="#fff">Primjer ${n}</text></svg>`)}`
+  const page = 'https://example.com/'
+  const one = (title: string, from: number, to: number, color: string, pages: number) => {
+    const pictures = Array.from({ length: pages }, (_, i) => drawn(i + 1, color))
+    return { title, valid_from: day(from), valid_to: day(to), url: page + title, frame_url: null, pictures, cover: pictures[0] ?? null }
+  }
+  const chain = (code: string, leaflets: LeafletsResponse['chains'][0]['leaflets'], readable = true) => ({ chain: code, chain_name: chainName(code), page, readable, checked: day(0), leaflets })
+  return {
+    chains: [
+      chain('kaufland', [one('Tjedni letak', -2, 4, '#9b1c1c', 3), one('Tjedni letak', 5, 11, '#7a1f1f', 2)]),
+      chain('konzum', [one('Katalog', -1, 6, '#b3261e', 3)]),
+      chain('lidl', [one('Ponuda od ponedjeljka', -1, 5, '#0a4f9e', 0)]),
+      chain('spar', [], false),
+    ],
+  }
+}
+
 function sampleTrends(days: number): TrendsResponse {
   const day = (back: number) => new Date(Date.now() - back * 86400e3).toISOString().slice(0, 10)
   const known = Math.min(days, 36)
@@ -502,6 +524,8 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
       ),
 
     history: (key, days, signal) => wait(() => ({ series: historySeries(mustFind(key), days), approximate: true }), signal, ms),
+
+    leaflets: (signal) => wait(sampleLeaflets, signal, ms),
 
     trends: (days, signal) => wait(() => sampleTrends(days), signal, ms),
 

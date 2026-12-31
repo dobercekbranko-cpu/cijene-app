@@ -479,6 +479,16 @@ test("trends: food prices together, by department and by chain", async () => {
   assertError(await call("/trends?days=7"), 400, "invalid_parameter");
 });
 
+test("leaflets: the current ones by chain, ended ones left out", async () => {
+  const r = await timed("GET /leaflets", "/leaflets");
+  assert.equal(r.res.status, 200, JSON.stringify(r.body));
+  const by = Object.fromEntries(r.body.chains.map((c) => [c.chain, c]));
+  assert.deepEqual(by.konzum.leaflets.map((l) => l.title), ["Vrijedi", "Uskoro"]);
+  assert.equal(by.konzum.leaflets[0].frame_url, "https://example.com/v");
+  assert.deepEqual(by.konzum.leaflets[1].pictures, ["https://example.com/1.jpg", "https://example.com/2.jpg"]);
+  assert.deepEqual([by.spar.readable, by.spar.leaflets], [false, []]);
+});
+
 // ---------------------------------------------------------------- CORS and unknown paths
 
 test("CORS: allowed and refused origins", async () => {

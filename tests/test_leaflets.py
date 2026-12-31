@@ -42,7 +42,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(title("KATALOG 52 - A4x32 - 27.12.-31.12.2026"), "Katalog 52")
         self.assertEqual(title("Katalog Selekcija okusa- 26.11.-31.12.2026."), "Katalog Selekcija okusa")
         self.assertEqual(title("Katalog <br> 28.12. - 4. 1. "), "Katalog")
-        self.assertEqual(title("Blagdanska ponuda od 28.12."), "Blagdanska ponuda od 28.12")
+        self.assertEqual(title("Blagdanska ponuda od 28.12."), "Blagdanska ponuda")
+        self.assertEqual(title("Vrijedi od ponedjeljka, 4.1."), "Vrijedi od ponedjeljka")
+        self.assertEqual(title("Plakat 14 dana vrijedi od 18. do 31. prosinca 2026."), "Plakat 14 dana")
         self.assertEqual(title(""), "Katalog")
 
 

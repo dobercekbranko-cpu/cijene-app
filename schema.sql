@@ -311,6 +311,18 @@ CREATE TABLE IF NOT EXISTS price_movers (
   product_id int PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
   change float8 NOT NULL, old_price numeric(10,2) NOT NULL, new_price numeric(10,2) NOT NULL, chains int NOT NULL
 );
+-- The chains' current leaflets (leaflets.py): addresses only, shown from the chains' own sites.
+-- valid_from NULL = the chain names only the month. frame_url: a viewer that may be shown in the app;
+-- pictures: all pages; neither = only a link. A leaflet goes when it has ended.
+CREATE TABLE IF NOT EXISTS leaflets (
+  chain_code text NOT NULL REFERENCES chains(code), url text NOT NULL, title text NOT NULL,
+  valid_from date, valid_to date NOT NULL, frame_url text, pictures text[], cover text,
+  PRIMARY KEY (chain_code, url)
+);
+-- Where each chain has its leaflets, and how the last reading went: ok / none / refused / error.
+CREATE TABLE IF NOT EXISTS leaflet_pages (
+  chain_code text PRIMARY KEY REFERENCES chains(code), page text NOT NULL, state text NOT NULL, checked date NOT NULL
+);
 -- Words that product names use, with how many chain items use them: for finding the word that a
 -- mistyped one was meant to be ("pini" -> "fini").
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
