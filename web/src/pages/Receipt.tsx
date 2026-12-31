@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useApp } from '../state/AppState'
-import { parseReceipt, parseTaxCode, type Receipt } from '../lib/receipt'
+import { parseReceipt, parseTaxCode, sizeOf, type Receipt } from '../lib/receipt'
 import { checkReceipt, type Checked } from '../lib/checkReceipt'
 import { readReceipt } from '../lib/readReceipt'
 import { parseAmount, todayIso } from '../lib/spending'
-import { formatDateLong, formatEur, plural } from '../lib/format'
+import { formatDateLong, formatEur, formatSize, plural } from '../lib/format'
 import { newId } from '../storage/profileStore'
 import { PageTitle } from '../components/bits'
 
@@ -258,10 +258,10 @@ function Verdict({ c }: { c: Checked }) {
   return (
     <p className="text-sm">
       <Link to={`/proizvod/${encodeURIComponent(f.product.key)}`} className="text-sea underline underline-offset-4">
-        {[f.product.name, f.product.quantity].filter(Boolean).join(', ')}
+        {[f.product.name, sizeOf(f.product.name) === null && formatSize(f.product.quantity, f.product.unit)].filter(Boolean).join(', ')}
       </Link>
       <span className="block">
-        U cjeniku {formatDateLong(f.date)}: <span className="num">{range}</span>.{' '}
+        U cjeniku od {formatDateLong(f.date)} <span className="num">{range}</span>.{' '}
         {f.over > 0 ? (
           <strong className="text-miss">Platili ste {formatEur(f.over)} više{c.item.qty !== 1 ? ' po komadu ili kilogramu' : ''}.</strong>
         ) : f.over < 0 ? (
