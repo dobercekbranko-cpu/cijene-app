@@ -153,5 +153,27 @@ moved at least 5 % in 30 days in 3 or more chains (always 30 days, whatever `day
             "old_price": 1.99, "new_price": 2.24, "chains": 7 } ], "down": [] }
 ```
 
+## v1.5 additions (31 Dec 2026)
+- **GET /api/v1/leaflets**: `{ "chains": [ { "chain", "chain_name", "page", "readable", "checked", "leaflets": [ { "title",
+  "valid_from", "valid_to", "url", "frame_url", "pictures": [], "cover" } ] } ] }`. Only current ones. `frame_url` is a viewer
+  that may be shown inside the app, `pictures` are pages on the chain's own site; with neither, only `url` can be opened.
+  `readable` false: the chain's site does not let us read it, so only `page` (its leaflet page) is known.
+- **GET /api/v1/coming-offers**: offers that start in the next days, for chains that publish them as text (Kaufland).
+  `{ "offers": [ { "key" (null: unknown product), "chain", "chain_name", "name", "size", "price", "now_price" (regular price
+  today, or null), "valid_from", "valid_to", "food" } ] }`.
+- **GET /api/v1/chain-differences?chain=konzum**: `chains`: per chain how many products (`products`) have different regular
+  prices in its shops (`differ`). With `chain`, `products`: the biggest differences, each with `low` and `high`
+  `{ "price", "shops", "address", "city" }`.
+- **POST /api/v1/basket/country**: the body of `/basket` without a place. `{ "items", "stores_compared", "stores_complete",
+  "chains": [ { "store", "total", "found", "same_total" } ] }`: the best shop of every chain in the whole country, shops
+  with everything first.
+- **POST /api/v1/travel**: `{ "mode": "car" | "bike" | "foot", "from": { "lat", "lon" }, "to": [ up to 10 places ] }` gives
+  `minutes[a][b]` and `km[a][b]` between all places, `from` first. From the free OpenStreetMap routing of FOSSGIS, without
+  traffic; `503 travel_unavailable` when it is busy (the app then keeps its own estimate).
+- **GET /api/v1/price-index**: food prices on two days a month since May 2025. `{ "days": [...], "series": [ { "region":
+  "all" | "coast" | "inland" | "gap", "kind": "all" | "department" | "chain", "name", "chain_name", "values": [...] } ] }`.
+  `values` are sums of logarithms: the change between days i and j is `exp(values[j] - values[i]) - 1`; null before a
+  chain's first day. Region `gap` is no sum: how much dearer the same product of the same chain was on the coast that day.
+
 ## Later (accounts phase, not in v1)
 `/api/v1/me/...` for lists stored with a Google account.

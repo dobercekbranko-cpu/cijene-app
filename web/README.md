@@ -19,8 +19,8 @@ weak signal with what it has already loaded, and the same code is the Android ap
   warning when the product was cheaper within the last 30 days.
 - **Barcode scanner** on the first screen: reads the code with the camera (`@zxing/browser`, loaded only
   when used), says what the camera is doing, buzzes and searches.
-- **Two stores**: under the winner, what buying in two stores saves, how much longer the trip is, and
-  what remains when one's time counts too.
+- **Two stores**: under the winner, what buying in two stores saves (shown from 10 %, adjustable), how much longer the trip
+  is by car, bicycle or on foot, and what remains when one's time counts too. "Izračunaj stvarno vrijeme puta" asks for the real way.
 - **Podijeli popis**: the shopping list as a link; the list is inside the link, nothing is stored online.
 - **Karta** (map): nearby stores on an OpenStreetMap map; a dashed pin means the store's location
   is only known to the town. The same list sits under the map for screen readers.
@@ -29,9 +29,20 @@ weak signal with what it has already loaded, and the same code is the Android ap
   (`android-java/`), in Chrome with the app on the home screen `public/price-alerts.js`. Other browsers show
   the news on the first screen. The rule is `src/lib/priceNews.ts`; the Java copy is tested with the same rows
   (`priceNews.cases.txt`).
-- **Letci i gorivo**: links to the chains' official leaflets and to the ministry's fuel price search.
+- **Letci i gorivo**: the chains' own leaflets, whole and unchanged, shown from the chain's site with its dates and a link
+  to the original; a plain link where the site cannot be shown. Below, the ministry's fuel price search.
+- **Akcije koje dolaze**: offers that start in the next days; the basket, the product and the followed products say
+  "Uskoro jeftinije" when one of theirs is among them.
 - **Kretanje cijena**: how regular food prices moved, together, by department and by chain, and the biggest
   rises and falls. It says how it is counted and that it is no official inflation.
+- **Cijene kroz godine**: food prices since May 2025 for any period, all of Croatia, the coast or inland, by department and
+  chain, and how much dearer the coast is in July and August.
+- **Razlike unutar lanca**: how many products of a chain cost differently in its shops, and the biggest differences.
+- **Usporedi u cijeloj Hrvatskoj** (in the basket): the best shop of every chain in the whole country.
+- **Potrošnja** and **Račun**: spending by month and year. A receipt is photographed or picked as an image and read on the
+  device itself (`lib/readReceipt.ts`: Tesseract with Croatian letters, files copied to `ocr/` by `scripts/ocr-files.mjs`;
+  the tax office's square code gives the exact amount and day). `lib/receipt.ts` understands the lines, `lib/checkReceipt.ts`
+  compares each product with the chain's price list of that day. The picture is neither sent nor kept.
 - **Moji podaci** (my data): the "data lives only on this device" note, Google sign-in (coming
   soon, button disabled), install button, where prices come from, and deleting local data.
 - Every price shows its publication date; the footer always says "Podaci: Cijene.dev".
