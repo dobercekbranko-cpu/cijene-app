@@ -111,5 +111,12 @@ jobs:
           n=$(a shell dumpsys notification --noredact | grep -c "android.title=String (Pojeftinilo")
           key HOME; a shell cmd jobscheduler run -f hr.cijene.app 4101; sleep 6
           [ "$(a shell dumpsys notification --noredact | grep -c "android.title=String (Pojeftinilo")" -le "$n" ] && echo "ok: the same price is told only once" || { echo "::error::told twice"; bad=1; }
+          # A receipt, picked as a picture and read by the phone itself.
+          convert -size 1000x900 xc:white -fill '#333' -font DejaVu-Sans-Mono -pointsize 36 -annotate +30+70 "$(printf 'KONZUM plus d.o.o.\nRacun 1234/5/6  %s\n\nMLIJEKO TRAJNO 1L      1,29 A\nKRUH BIJELI 500G       1,49 A\n\nUKUPNO EUR             2,78' "$(date -u +%d.%m.%Y.)")" shots/racun.png
+          a push shots/racun.png /sdcard/Download/racun.png
+          a shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/racun.png > /dev/null
+          route /racun; sees "Odaberi sliku" "the receipt page opens"
+          tap "Odaberi sliku"; shot birac 3; tap "(racun.png|Photo taken|Image taken|Photo|Fotografija)"; sleep 2; tap "(Add|Done|Select|Open)"; sleep 14; shot racun 1
+          sees "Provjerite podatke" "the receipt is read on the phone"; sees "2,78" "the amount is right"
           echo "--- errors"; a logcat -d -s AndroidRuntime:E Capacitor/Console:E | tail -20
           exit $bad
