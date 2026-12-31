@@ -116,7 +116,7 @@ jobs:
           a push shots/racun.png /sdcard/Download/racun.png
           a shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/racun.png > /dev/null
           route /racun; sees "Odaberi sliku" "the receipt page opens"
-          tap "Odaberi sliku"; shot birac 3; tap "(racun.png|Photo taken|Image taken|Photo|Fotografija)"; sleep 2; tap "(Add|Done|Select|Open)"; sleep 14; shot racun 1
+          tap "Odaberi sliku"; shot birac 3; tap "Photos"; sleep 4; tap "Download"; sleep 3; shot birac2 0; tap "(Photo|Image|racun)[^>]*"; sleep 14; shot racun 1
           sees "Provjerite podatke" "the receipt is read on the phone"; sees "2,78" "the amount is right"
           echo "--- errors"; a logcat -d -s AndroidRuntime:E Capacitor/Console:E | tail -20
           exit $bad

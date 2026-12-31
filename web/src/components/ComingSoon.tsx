@@ -7,21 +7,21 @@ import { ChainName } from './bits'
 
 /** "On offer from Saturday": offers of these products that start in the next days and are cheaper
  *  than the regular price now. Nothing when there are none, or when the answer does not come. */
-export function ComingSoon({ keys, className = '' }: { keys: ProductKey[]; className?: string }) {
+export function ComingSoon({ keys, name = true }: { keys: ProductKey[]; /** False on the page of the product itself. */ name?: boolean }) {
   const { api } = useApp()
   const state = useAsync(keys.length ? (s) => api.comingOffers(s) : null, [keys.length > 0])
   const wanted = new Set(keys)
   const list = state.status === 'done' ? state.value.offers.filter((o) => o.key && wanted.has(o.key) && o.now_price !== null && o.price < o.now_price) : []
   if (!list.length) return null
   return (
-    <section aria-labelledby="soon-h" className={`band border-l-4 !border-l-tag ${className}`}>
+    <section aria-labelledby="soon-h" className="band border-l-4 !border-l-tag">
       <h2 id="soon-h" className="h-part">
         Uskoro jeftinije
       </h2>
       <ul className="mt-1 divide-y divide-line">
         {list.slice(0, 8).map((o) => (
           <li key={`${o.chain} ${o.key} ${o.valid_from}`} className="py-2">
-            <ComingLine o={o} name={keys.length > 1} />
+            <ComingLine o={o} name={name} />
           </li>
         ))}
       </ul>

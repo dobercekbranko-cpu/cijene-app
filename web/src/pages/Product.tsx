@@ -86,7 +86,7 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
         )}
       </div>
 
-      <ComingSoon keys={[product.key]} />
+      <ComingSoon keys={[product.key]} name={false} />
 
       {prices.length > 0 && (
         <section aria-labelledby="all-h">

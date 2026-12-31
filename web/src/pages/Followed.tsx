@@ -59,7 +59,6 @@ export default function FollowedPage() {
       ) : (
         <>
           <p className="text-ink-soft">Najbolje cijene u blizini, uspoređene s danom kad ste počeli pratiti. Najveće pojeftinjenje je prvo.</p>
-          <ComingSoon keys={followed.map((f) => f.key)} />
           {state.status === 'error' && <ErrorNote message={state.message} />}
           {state.status === 'loading' && <Spinner label="Provjeravam cijene…" />}
           {state.status === 'done' && (
@@ -94,6 +93,7 @@ export default function FollowedPage() {
                   </ul>
                 </section>
               ))}
+              <ComingSoon keys={followed.map((f) => f.key)} />
             </>
           )}
           {add.dialog}
