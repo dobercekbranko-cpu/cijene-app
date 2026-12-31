@@ -1,4 +1,4 @@
-# Reads the chains' official leaflet pages, started by hand while the readers are written.
+# Reads the chains' official leaflet pages and prints what it finds. Started by hand; writes nothing.
 name: Leaflets test
 
 on:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: if [ -n "$URLS" ]; then python -u leaflets.py peek $URLS; else python -u leaflets.py look $CHAINS; fi
+      - run: if [ -n "$URLS" ]; then python -u leaflets.py peek $URLS; else python -u leaflets.py show $CHAINS; fi
         env:
           URLS: ${{ inputs.urls }}
           CHAINS: ${{ inputs.chains }}
