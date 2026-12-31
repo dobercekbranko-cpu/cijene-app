@@ -422,29 +422,45 @@ class Index:
                       f"{math.exp(x.mean()) - 1:+.1%}, up {np.mean(x > 0.001):.0%}, down {np.mean(x < -0.001):.0%}")
 
 
-def run(conn, max_minutes):
+def connect():
+    import psycopg
+    url = os.environ.get("DATABASE_URL") or sys.exit("Set DATABASE_URL")
+    return psycopg.connect(url, prepare_threshold=None, autocommit=True)
+
+
+def run(max_minutes):
+    """Reading takes long, and the database hangs up on a connection that waits: so one connection to
+    see what is there, and a new one to store the result."""
     t0 = time.time()
-    done = [dt.date.fromisoformat(d) for d in json.loads(lzma.decompress(s[0]))[0]] if (
-        s := conn.execute("SELECT data FROM price_index_memory WHERE chain = ''").fetchone()) else []
-    todo = [d for d in sample_days(dt.date.today() - dt.timedelta(days=1)) if not done or d > done[-1]]
-    if not todo:
-        print(f"price index: {len(done)} days up to {done[-1]}, nothing new to read")
-        return
-    index = Index.unpack(conn.execute("SELECT chain, region, data FROM price_index_memory").fetchall()) if done else Index()
-    for d in todo:
-        if (time.time() - t0) / 60 > max_minutes:
+    with connect() as conn:
+        row = conn.execute("SELECT data FROM price_index_memory WHERE chain = ''").fetchone()
+        done = [dt.date.fromisoformat(d) for d in json.loads(lzma.decompress(row[0]))[0]] if row else []
+        todo = [d for d in sample_days(dt.date.today() - dt.timedelta(days=1)) if not done or d > done[-1]]
+        if not todo:
+            print(f"price index: {len(done)} days up to {done[-1]}, nothing new to read")
+            return
+        index = Index.unpack(conn.execute("SELECT chain, region, data FROM price_index_memory").fetchall()) if done else Index()
+    for i, d in enumerate(todo, 1):
+        late = (time.time() - t0) / 60 > max_minutes
+        if not late:
+            index.read(d)
+        if late or i == len(todo) or i % 10 == 0:       # what is read stays, also when a later day fails
+            store(index)
+        if late:
             print("out of time; the rest is read next time")
             break
-        index.read(d)
+    index.print()
+
+
+def store(index):
     rows_, packed = index.result(), index.pack()
-    with conn.transaction():
+    with connect() as conn, conn.transaction():
         cur = conn.cursor()
         cur.execute("DELETE FROM price_index_memory")
         cur.executemany("INSERT INTO price_index_memory (chain, region, data) VALUES (%s, %s, %s)", packed)
         cur.execute("DELETE FROM price_index")
         cur.executemany("INSERT INTO price_index (day, region, kind, name, change) VALUES (%s, %s, %s, %s, %s)", rows_)
-    print(f"{len(rows_):,} rows and {sum(len(x[2]) for x in packed) / 1e6:.1f} MB of packed prices stored")
-    index.print()
+    print(f"{len(index.days)} days: {len(rows_):,} rows and {sum(len(x[2]) for x in packed) / 1e6:.1f} MB of packed prices stored", flush=True)
 
 
 def main():
@@ -463,13 +479,12 @@ def main():
         print(f"{sum(len(x[2]) for x in index.pack()) / 1e6:.1f} MB packed")
         index.print()
         return
-    import psycopg
-    url = os.environ.get("DATABASE_URL") or sys.exit("Set DATABASE_URL")
-    with psycopg.connect(url, prepare_threshold=None, autocommit=True) as conn:
-        if a.command == "run":
-            run(conn, a.max_minutes)
-        else:
-            Index.unpack(conn.execute("SELECT chain, region, data FROM price_index_memory").fetchall()).print()
+    if a.command == "run":
+        run(a.max_minutes)
+    else:
+        with connect() as conn:
+            packed = conn.execute("SELECT chain, region, data FROM price_index_memory").fetchall()
+        Index.unpack(packed).print()
 
 
 if __name__ == "__main__":
