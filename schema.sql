@@ -393,11 +393,13 @@ CREATE TABLE IF NOT EXISTS product_photos (
 
 -- The photo the app shows: best source first, never a removed one.
 CREATE OR REPLACE VIEW product_image AS
-SELECT DISTINCT ON (f.product_id) f.product_id, f.image_url, f.thumb_url, f.source,
-       f.source_page, f.licence
+-- No DISTINCT ON: PostgreSQL would then sort every photo again for each product it shows.
+SELECT f.product_id, f.image_url, f.thumb_url, f.source, f.source_page, f.licence
 FROM product_photos f
 WHERE f.image_url IS NOT NULL AND NOT f.removed
   AND NOT EXISTS (SELECT 1 FROM product_photos b
-                  WHERE b.product_id = f.product_id AND b.source = 'blocked')
-ORDER BY f.product_id,
-         CASE WHEN f.source = 'manufacturer' THEN 0 WHEN f.source = 'openfoodfacts' THEN 1 ELSE 2 END;
+                  WHERE b.product_id = f.product_id
+                    AND (b.source = 'blocked'
+                         OR b.image_url IS NOT NULL AND NOT b.removed
+                            AND (CASE b.source WHEN 'manufacturer' THEN 0 WHEN 'openfoodfacts' THEN 1 ELSE 2 END, b.id)
+                              < (CASE f.source WHEN 'manufacturer' THEN 0 WHEN 'openfoodfacts' THEN 1 ELSE 2 END, f.id)));
