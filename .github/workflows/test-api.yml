@@ -105,8 +105,8 @@ jobs:
           PY
           python match_products.py stats
 
-      - name: A few product photos (Open Food Facts; optional, a failure does not stop the test)
-        run: python product_photos.py fill --limit 50 || echo "photos skipped"
+      - name: Product photos from the Open Food Facts lists (optional, a failure does not stop the test)
+        run: python -u product_photos.py bulk || echo "photos skipped"
 
       - name: API indexes (run twice, to prove it is safe to repeat)
         run: |
