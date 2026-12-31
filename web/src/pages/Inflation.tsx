@@ -51,7 +51,7 @@ function Years({ t }: { t: PriceIndexResponse }) {
   const summary =
     change === null
       ? 'Za to razdoblje nemamo podatke.'
-      : `Hrana i piće ${where} ${Math.abs(change) < 0.05 ? 'u prosjeku stoje isto' : `u prosjeku su ${change > 0 ? 'poskupjeli' : 'pojeftinili'} ${formatPercent(Math.abs(change))}`} od ${formatDateLong(days[from])} do ${formatDateLong(days[to])}.`
+      : `Hrana i piće ${where} ${Math.abs(change) < 0.05 ? 'u prosjeku stoje isto' : `u prosjeku su ${change > 0 ? 'poskupjeli' : 'pojeftinili'} ${formatPercent(Math.abs(change))}`} od ${formatDateLong(days[from])} do ${formatDateLong(days[to])}`
   const rows = (kind: 'department' | 'chain') =>
     seriesOf(t, region, kind)
       .map((s) => ({ key: s.name, label: s.chain_name ?? s.name, name: s.chain_name ? <ChainName code={s.name} name={s.chain_name} /> : s.name, change: changeBetween(s.values, from, to) }))

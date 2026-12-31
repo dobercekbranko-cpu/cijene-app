@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useApp } from '../state/AppState'
 import { byMonth, byShop, byYear, parseAmount, todayIso, yearsOf } from '../lib/spending'
 import { formatDateLong, formatEur, plural } from '../lib/format'
@@ -108,6 +109,10 @@ export default function SpendingPage() {
           {plan.text}
         </p>
       </section>
+
+      <Link to="/racun" className="flex min-h-12 items-center justify-center rounded-lg border-2 border-sea px-4 font-semibold text-sea hover:bg-sea-wash">
+        Slikaj račun
+      </Link>
 
       <form onSubmit={add} aria-labelledby="add-buy-h" className="band flex flex-col gap-3">
         <h2 id="add-buy-h" className="h-part">

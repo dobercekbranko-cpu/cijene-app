@@ -24,12 +24,14 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router": "^7.6.0",
-    "recharts": "^3.1.0"
+    "recharts": "^3.1.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@capacitor/android": "^8.7.2",
     "@capacitor/cli": "^8.7.2",
     "@tailwindcss/vite": "^4.1.10",
+    "@tesseract.js-data/hrv": "^1.0.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",

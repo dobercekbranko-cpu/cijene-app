@@ -345,7 +345,7 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
           const words = typed.map((w) => (w === 'pini' ? 'fini' : w))
           if (!words.length) return { results: [] }
           const limit = o.limit ?? 20
-          const stores = o.near ? nearStores(o.near).map((s) => s.raw) : STORES
+          const stores = (o.near ? nearStores(o.near).map((s) => s.raw) : STORES).filter((s) => !o.chains?.length || o.chains.includes(s.chain))
           const results: SearchResult[] = []
           for (const p of PRODUCTS) {
             const hay = fold([p.name, p.brand ?? '', p.ean ?? ''].join(' '))

@@ -481,8 +481,8 @@ def kaufland_offers(text, today):
             for o in category["offers"]:
                 begins, ends = (dt.date.fromisoformat(o.get(k) or category[k]) for k in ("dateFrom", "dateTo"))
                 price = o.get("price")
-                if not today < begins <= today + dt.timedelta(days=AHEAD) or not price or not o.get("klNr"):
-                    continue        # without a price: only for holders of the chain's card
+                if not today < begins <= today + dt.timedelta(days=AHEAD) or not price or not o.get("klNr") or o["title"].startswith("Razni"):
+                    continue        # without a price: only with the chain's card; "Razni artikli": no one product
                 second = re.sub(r"\s*MPC\s[^\n]*", "", o.get("subtitle") or "")
                 name = re.sub(r"\s+", " ", f"{o['title']} {second}").strip()
                 ean = re.search(r"/(\d{13}|\d{8})(?:_|\b)", o.get("listImage") or "")

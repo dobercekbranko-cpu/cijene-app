@@ -8,6 +8,8 @@ import App from './App'
 import { api } from './api'
 import { encodeList } from './lib/share'
 import { normalizeListItem } from './lib/basket'
+import * as reader from './lib/readReceipt'
+import { todayIso } from './lib/spending'
 
 const slow = { timeout: 4000 }
 const words = (e: Element) => e.textContent!.replace(/\u00a0/g, ' ')
@@ -95,4 +97,36 @@ it('says which basket products will be cheaper in a few days, and lists all comi
   expect(words(soon)).toMatch(/Dukat trajno mlijeko.*Kaufland, od .* do .*0,89 €sada 1,29 €/)
   await user.click(within(soon).getByRole('link', { name: 'Sve akcije koje dolaze' }))
   expect(await screen.findByText(/Primjer bez proizvoda/, undefined, slow)).toBeTruthy()
+})
+
+it('reads a receipt, compares it with the price list and adds it to the spending', async () => {
+  const day = todayIso()
+  const read = vi.spyOn(reader, 'readReceipt').mockResolvedValue({
+    text: `KONZUM plus d.o.o.\n${day.split('-').reverse().join('.')}. 17:45\nDUKAT TRAJ. MLIJ. 2,8% 1L\n2 x 1,99  3,98 A\nKRUH POLUBIJELI 600G  1,19 A\nNEPOZNATO 1,00 A\nUKUPNO EUR 6,17`,
+    code: null,
+  })
+  const user = open('/racun')
+  const picture = new File(['x'], 'racun.jpg', { type: 'image/jpeg' })
+  await user.upload(await screen.findByLabelText('Odaberi sliku', undefined, slow), picture)
+  await screen.findByRole('heading', { name: 'Provjerite podatke' }, slow)
+  expect(read).toHaveBeenCalledOnce()
+  expect((screen.getByLabelText('Iznos u eurima') as HTMLInputElement).value).toBe('6,17')
+  expect((screen.getByLabelText('Datum') as HTMLInputElement).value).toBe(day)
+  expect((screen.getByLabelText('Lanac') as HTMLSelectElement).value).toBe('konzum')
+  await user.click(screen.getByRole('button', { name: 'Usporedi s cjenikom: Konzum' }))
+  const items = screen.getByRole('heading', { name: '3 stavke s računa' }).closest('section')!
+  await within(items).findByText(/Prepoznato 2 od 3/, undefined, slow)
+  expect(words(items)).toMatch(/DUKAT TRAJ\. MLIJ\. 2,8% 1L × 23,98 €Dukat trajno mlijeko 2,8% m\.m\. 1 l.*Platili ste 0,\d\d € više po komadu/)
+  expect(words(items)).toMatch(/NEPOZNATO1,00 €Nema u cjeniku ili nije prepoznato/)
+  await user.click(screen.getByRole('button', { name: 'Dodaj u potrošnju' }))
+  await user.click(await screen.findByRole('link', { name: 'Vidi potrošnju' }))
+  expect((await screen.findAllByText('Konzum', undefined, slow)).length).toBeGreaterThan(0)
+  expect(screen.getAllByText(/6,17/).length).toBeGreaterThan(0)
+})
+
+it('says so when a picture has no prices', async () => {
+  vi.spyOn(reader, 'readReceipt').mockResolvedValue({ text: 'mačka na kauču', code: null })
+  const user = open('/racun')
+  await user.upload(await screen.findByLabelText('Odaberi sliku', undefined, slow), new File(['x'], 'a.jpg', { type: 'image/jpeg' }))
+  expect((await screen.findByRole('alert', undefined, slow)).textContent).toMatch(/nismo našli cijene/)
 })

@@ -2,6 +2,7 @@
 //   node look.mjs http://localhost:4173/ out        (run by .github/workflows/screens.yml)
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { takeReceipt } from './receipt-picture.mjs'
 import axe from '@axe-core/playwright'
 
 const [base, out] = process.argv.slice(2)
@@ -145,6 +146,28 @@ async function run(width, prefix) {
   await look('14-kartice')
   await go('/potrosnja')
   await look('15-potrosnja')
+  // A drawn receipt, askew and in shadow, read by the app itself in this browser.
+  await page.getByRole('link', { name: 'Slikaj račun' }).click()
+  const read = page.getByText('Provjerite podatke')
+  for (const code of [true, false]) {
+    if (code === false) await page.getByRole('button', { name: 'Drugi račun' }).click()
+    else await look('15a-racun')
+    const started = Date.now()
+    await page.getByLabel('Odaberi sliku').setInputFiles({ name: 'racun.jpg', mimeType: 'image/jpeg', buffer: await takeReceipt(page, code) })
+    await read.waitFor({ timeout: 60000 })
+    const got = [await page.getByLabel('Lanac').inputValue(), await page.getByLabel('Iznos u eurima').inputValue(), await page.getByLabel('Datum').inputValue(), await page.getByRole('heading', { name: /s računa$/ }).textContent()].join(' | ')
+    const day = new Date().toISOString().slice(0, 10)
+    console.log(`${prefix} receipt ${code ? 'with' : 'without'} the code: ${got} (${Date.now() - started} ms)`)
+    if (got !== `konzum | 10,35 | ${day} | 4 stavke s računa` || (await page.getByText('Zbroj stavki ne odgovara').count())) {
+      problems++
+      console.log(`::error::${prefix}: the receipt was not read right`)
+    }
+  }
+  await page.getByRole('button', { name: /^Usporedi s cjenikom/ }).click()
+  await page.getByText(/^Prepoznato \d od 4/).waitFor()
+  console.log(`${prefix} ${await page.getByText(/^Prepoznato \d od 4/).textContent()}`)
+  await page.getByRole('button', { name: 'Dodaj u potrošnju' }).click()
+  await look('15b-racun-procitan')
   await go('/u-trgovini')
   await look('16-u-trgovini')
   await go('/recepti')
