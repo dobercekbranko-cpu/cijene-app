@@ -311,6 +311,15 @@ CREATE TABLE IF NOT EXISTS price_movers (
   product_id int PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
   change float8 NOT NULL, old_price numeric(10,2) NOT NULL, new_price numeric(10,2) NOT NULL, chains int NOT NULL
 );
+-- How much one chain's regular prices differ between its shops (chain_spread.py), and where the most.
+CREATE TABLE IF NOT EXISTS chain_spread (
+  chain_code text PRIMARY KEY REFERENCES chains(code), shops int NOT NULL, products int NOT NULL, differ int NOT NULL, day date
+);
+CREATE TABLE IF NOT EXISTS chain_spread_products (
+  chain_code text NOT NULL REFERENCES chains(code), product_id int NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  low numeric(10,2) NOT NULL, high numeric(10,2) NOT NULL, low_store int NOT NULL, high_store int NOT NULL,
+  low_shops int NOT NULL, high_shops int NOT NULL, shops int NOT NULL, PRIMARY KEY (chain_code, product_id)
+);
 -- The chains' current leaflets (leaflets.py): addresses only, shown from the chains' own sites.
 -- valid_from NULL = the chain names only the month. frame_url: a viewer that may be shown in the app;
 -- pictures: all pages; neither = only a link. A leaflet goes when it has ended.

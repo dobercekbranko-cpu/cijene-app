@@ -119,6 +119,9 @@ describe('a shared list and the two-store card', () => {
 
     const heading = await screen.findByRole('heading', { name: 'Isplati li se ići u dvije trgovine?' }, slow)
     const card = within(heading.closest('section')!)
+    // The usual rule asks for 10 %: this saving is smaller, so the card says how small.
+    expect(card.getByText(/^Ne: uštedjeli biste samo/).textContent).toMatch(/\d+,\d\d/)
+    await user.selectOptions(card.getByRole('combobox', { name: /Predloži drugu trgovinu/ }), '0')
     expect(card.getByText(/manje/).textContent).toMatch(/\d+,\d\d/)
     expect(card.getAllByRole('listitem')).toHaveLength(2)
     await user.selectOptions(card.getByRole('combobox', { name: /Koliko vam vrijedi sat vremena/ }), '12')

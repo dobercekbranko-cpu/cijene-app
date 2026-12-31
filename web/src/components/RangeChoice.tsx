@@ -1,31 +1,36 @@
 import { useId } from 'react'
 import type { HistoryDays } from '../api'
 
-const RANGES: { days: HistoryDays; label: string }[] = [
-  { days: 30, label: '30 dana' },
-  { days: 90, label: '90 dana' },
-  { days: 365, label: 'Godina' },
-]
-
-/** How far back a chart goes. */
-export function RangeChoice({ days, onChange }: { days: HistoryDays; onChange: (d: HistoryDays) => void }) {
+/** A few choices side by side, one of them on. */
+export function Segments<T extends string | number>({ legend, options, value, onChange }: { legend: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const name = useId()
   return (
     <fieldset className="mt-3">
-      <legend className="sr-only">Razdoblje</legend>
-      <div className="grid grid-cols-3 rounded-lg border-2 border-ink">
-        {RANGES.map((r) => (
+      <legend className="sr-only">{legend}</legend>
+      <div className="grid auto-cols-fr grid-flow-col rounded-lg border-2 border-ink">
+        {options.map((r) => (
           <label
-            key={r.days}
-            className={`flex min-h-11 cursor-pointer items-center justify-center font-semibold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-sea ${
-              days === r.days ? 'bg-ink text-white' : 'text-ink-soft'
+            key={r.value}
+            className={`flex min-h-11 cursor-pointer items-center justify-center px-1 text-center font-semibold leading-tight has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-sea ${
+              value === r.value ? 'bg-ink text-white' : 'text-ink-soft'
             }`}
           >
-            <input type="radio" name={name} value={r.days} checked={days === r.days} onChange={() => onChange(r.days)} className="sr-only" />
+            <input type="radio" name={name} value={r.value} checked={value === r.value} onChange={() => onChange(r.value)} className="sr-only" />
             {r.label}
           </label>
         ))}
       </div>
     </fieldset>
   )
+}
+
+const RANGES: { value: HistoryDays; label: string }[] = [
+  { value: 30, label: '30 dana' },
+  { value: 90, label: '90 dana' },
+  { value: 365, label: 'Godina' },
+]
+
+/** How far back a chart goes. */
+export function RangeChoice({ days, onChange }: { days: HistoryDays; onChange: (d: HistoryDays) => void }) {
+  return <Segments legend="Razdoblje" options={RANGES} value={days} onChange={onChange} />
 }

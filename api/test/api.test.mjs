@@ -403,6 +403,40 @@ test("basket: 50 items is the limit", async () => {
   assertError(await call("/basket", json({ items: tooMany, ...ZAGREB })), 400, "too_many_items");
 });
 
+test("basket in the whole country: the best shop of each chain, same total as the basket there", async () => {
+  const items = ["mlijeko", "kruh", "jaja", "coca cola", "nutella"].map((q) => picked[q]).filter(Boolean).map((p, i) => ({ key: p.key, qty: i + 1, match: i % 2 ? "similar" : "exact" }));
+  const r = await timed("POST /basket/country (5 items)", "/basket/country", json({ items, ...ZAGREB }));
+  assert.equal(r.res.status, 200, JSON.stringify(r.body));
+  const { chains, stores_compared, stores_complete } = r.body;
+  assert.equal(new Set(chains.map((c) => c.store.chain)).size, chains.length);
+  assert.ok(chains.length >= 3 && stores_complete <= stores_compared, JSON.stringify(r.body).slice(0, 300));
+  for (const c of chains) {
+    const one = await call("/basket", json({ items, ...ZAGREB, radius_km: 30, stores: String(c.store.id) }));
+    assert.equal(one.body.stores[0].total, c.total, `${c.store.chain} ${c.store.id}`);
+    assert.equal(one.body.stores[0].lines.length, c.found);
+  }
+  // No shop near the centre is better than its chain's best one.
+  const near = await call("/basket", json({ items, ...ZAGREB, radius_km: 30, max_stores: 200 }));
+  for (const s of near.body.stores) {
+    const c = chains.find((x) => x.store.chain === s.store.chain);
+    if (s.lines.length) assert.ok(c.found > s.lines.length || (c.found === s.lines.length && c.total <= s.total + 0.001), `${s.store.id} is better than ${c.store.id}`);
+  }
+  log(`${stores_compared} stores, ${stores_complete} complete; ` + chains.map((c) => `${c.store.chain} ${c.total} (${c.found}, ${c.same_total}x)`).join(", "));
+});
+
+test("differences inside a chain", async () => {
+  const all = await timed("GET /chain-differences", "/chain-differences");
+  assert.equal(all.res.status, 200, JSON.stringify(all.body));
+  assert.ok(all.body.chains.length >= 3 && !all.body.products.length);
+  for (const c of all.body.chains) {
+    assert.ok(c.differ <= c.products);
+    const r = await call("/chain-differences?chain=" + c.chain);
+    log(`${c.chain}: ${c.differ} of ${c.products}; ` + r.body.products.slice(0, 2).map((p) => `${p.name} ${p.low.price} to ${p.high.price}`).join(", "));
+    for (const p of r.body.products) assert.ok(p.low.price < p.high.price && p.high.price <= 3 * p.low.price && p.low.shops + p.high.shops <= p.shops, JSON.stringify(p));
+  }
+  assertError(await call("/chain-differences?chain=a%27b"), 400, "invalid_parameter");
+});
+
 test("basket: errors", async () => {
   assertError(await call("/basket", { method: "POST", body: "{nije json" }), 400, "invalid_json");
   assertError(await call("/basket", json({ items: [], ...ZAGREB })), 400, "empty_basket");

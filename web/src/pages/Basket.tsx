@@ -9,6 +9,7 @@ import { AddFree } from '../components/AddFree'
 import { ListSwitcher } from '../components/ListSwitcher'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { SplitCard } from '../components/SplitCard'
+import { CountryBasket } from '../components/CountryBasket'
 import { ShareButton } from '../components/ShareButton'
 import { GroupedStores } from '../components/StoreGroups'
 import { LocalDataNotice } from '../components/LocalDataNotice'
@@ -162,13 +163,10 @@ function Comparison({ items, freeCount }: { items: ListItem[]; freeCount: number
     return () => clearTimeout(t)
   }, [signature])
 
+  const asked = items.map((i) => ({ key: i.key, qty: i.qty, match: i.match }))
   const state = useAsync(
     near && debounced
-      ? (s) =>
-          api.basket(
-            { items: items.map((i) => ({ key: i.key, qty: i.qty, match: i.match })), lat: near.lat, lon: near.lon, radius_km: near.radius_km, chains: near.chains?.join(','), stores: near.stores?.join(','), max_stores: 200 },
-            s,
-          )
+      ? (s) => api.basket({ items: asked, lat: near.lat, lon: near.lon, radius_km: near.radius_km, chains: near.chains?.join(','), stores: near.stores?.join(','), max_stores: 200 }, s)
       : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [debounced, near?.id],
@@ -183,11 +181,15 @@ function Comparison({ items, freeCount }: { items: ListItem[]; freeCount: number
 
   const { complete, incomplete, cheapestComplete, spread } = summarize(state.value.stores)
 
+  const country = near && <CountryBasket request={{ items: asked, lat: near.lat, lon: near.lon, radius_km: 30 }} here={cheapestComplete?.total ?? null} />
   if (state.value.stores.length === 0) {
     return (
-      <p className="band">
-        {near?.stores ? 'Trgovine koje ste odabrali nemaju ove proizvode. Odaberite druge ili povećajte' : `U krugu od ${near?.radius_km} km nema trgovine s ovim proizvodima. Povećajte`} udaljenost pritiskom na lokaciju na vrhu ekrana.
-      </p>
+      <div className="flex flex-col gap-6">
+        <p className="band">
+          {near?.stores ? 'Trgovine koje ste odabrali nemaju ove proizvode. Odaberite druge ili povećajte' : `U krugu od ${near?.radius_km} km nema trgovine s ovim proizvodima. Povećajte`} udaljenost pritiskom na lokaciju na vrhu ekrana.
+        </p>
+        {country}
+      </div>
     )
   }
 
@@ -313,6 +315,8 @@ function Comparison({ items, freeCount }: { items: ListItem[]; freeCount: number
           )}
         </section>
       )}
+
+      {country}
     </div>
   )
 }

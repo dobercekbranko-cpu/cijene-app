@@ -78,6 +78,7 @@ jobs:
         run: |
           python match_products.py run
           python price_trend.py run
+          python chain_spread.py run
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO leaflet_pages VALUES ('konzum', 'https://example.com/', 'ok', current_date), ('spar', 'https://example.com/', 'refused', current_date);
           INSERT INTO leaflets VALUES

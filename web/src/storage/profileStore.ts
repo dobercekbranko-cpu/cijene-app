@@ -36,6 +36,8 @@ export interface ProfileSettings {
   localDataNoticeSeenAt: string | null
   /** Euros an hour of the person's time is worth, for "two stores"; missing or 0 = not counted. */
   timeValue?: number
+  /** The least saving, in percent, for which a second store is suggested. */
+  splitPercent?: number
   /** What to compare: every nearby shop, only the person's chains, or only their shops. */
   compare?: 'all' | 'chains' | 'stores'
   myChains?: string[]
@@ -317,6 +319,7 @@ export function readBackup(text: string): Backup {
     radiusKm: clampRadius(isNum(s.radiusKm, 0, 1000) ? s.radiusKm : RADIUS_DEFAULT_KM),
     localDataNoticeSeenAt: isDay(s.localDataNoticeSeenAt) ? s.localDataNoticeSeenAt : null,
     timeValue: isNum(s.timeValue, 0, 10_000) ? s.timeValue : undefined,
+    splitPercent: isNum(s.splitPercent, 0, 100) ? s.splitPercent : undefined,
     budget: isNum(s.budget, 0, 1_000_000) ? s.budget : undefined,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto',
     compare: s.compare === 'chains' || s.compare === 'stores' ? s.compare : 'all',

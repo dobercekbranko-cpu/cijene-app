@@ -25,7 +25,31 @@ export function byMonth(list: Purchase[], today: string, n = 6): Month[] {
   return out
 }
 
-/** Where the money of one month went, biggest first. */
+/** The years with purchases and this one, newest first. */
+export function yearsOf(list: Purchase[], today: string): string[] {
+  return [...new Set([today.slice(0, 4), ...list.map((p) => p.date.slice(0, 4))])].sort().reverse()
+}
+
+export interface Year {
+  year: string
+  total: number
+  count: number
+  /** Per month that has already begun and, in the first year, since the first purchase. */
+  average: number
+  /** January first; the months of this year that have not come yet are left out. */
+  months: Month[]
+}
+
+export function byYear(list: Purchase[], year: string, today: string): Year {
+  const last = year === today.slice(0, 4) ? Number(today.slice(5, 7)) : 12
+  const months = byMonth(list, `${year}-${String(last).padStart(2, '0')}-01`, last).reverse()
+  const begun = list.reduce((min, p) => (p.date < min ? p.date : min), '9999').slice(0, 7)
+  const counted = months.filter((m) => m.month >= begun).length
+  const total = money(months.reduce((s, m) => s + m.total, 0))
+  return { year, total, count: months.reduce((s, m) => s + m.count, 0), average: counted ? money(total / counted) : 0, months }
+}
+
+/** Where the money of one month (YYYY-MM) or year (YYYY) went, biggest first. */
 export function byShop(list: Purchase[], month: string): { where: string; total: number }[] {
   const sums = new Map<string, number>()
   for (const p of list) if (p.date.startsWith(month)) sums.set(p.where, money((sums.get(p.where) ?? 0) + p.amount))

@@ -37,6 +37,13 @@ describe('splitting a basket between two stores', () => {
     expect(bestSplit([a, b], YOU, 20)).toBeNull()
   })
 
+  it('asks for a saving that is large enough', () => {
+    expect(bestSplit([a, b], YOU, 0, 30)!.saving).toBe(4) // 33 % of 12
+    expect(bestSplit([a, b], YOU, 0, 35)).toBeNull()
+    // With no store that has everything there is no percent to ask for.
+    expect(bestSplit([basket(store(1, 0.005), ITEMS, { kruh: 1, mlijeko: 1 }), basket(store(2, 0.01), ITEMS, { kava: 6 })], YOU, 0, 50)!.saving).toBeNull()
+  })
+
   it('says nothing when one store is as cheap', () => {
     const cheap = basket(store(3, 0.002), ITEMS, { kruh: 1, mlijeko: 1, kava: 6.2 })
     expect(bestSplit([cheap, a, b], YOU)).toBeNull()

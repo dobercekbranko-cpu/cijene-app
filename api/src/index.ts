@@ -161,12 +161,15 @@ app.get("/api/v1/products/:key/history", async (c) => {
 // How food prices move: together, by department and by chain, and the biggest rises and falls.
 app.get("/api/v1/trends", async (c) => ok(c, await q.trends(db(c), v.historyDays(c.req.query("days"))), 3600));
 
+// How much one chain's prices differ between its own shops.
+app.get("/api/v1/chain-differences", async (c) => ok(c, await q.chainSpread(db(c), v.chains(c.req.query("chain"))?.[0] ?? null), 3600));
+
 // The chains' current leaflets, shown from the chains' own sites.
 app.get("/api/v1/leaflets", async (c) => ok(c, await q.leaflets(db(c)), 3600));
 
 const MAX_BODY_BYTES = 32 * 1024;
 
-app.post("/api/v1/basket", async (c) => {
+async function basketRequest(c: Context<App>) {
   const text = await c.req.text();
   if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "body_too_large", "Zahtjev je prevelik.");
   let body: unknown;
@@ -175,9 +178,19 @@ app.post("/api/v1/basket", async (c) => {
   } catch {
     throw new ApiError(400, "invalid_json", "Tijelo zahtjeva mora biti ispravan JSON.");
   }
-  const req = v.basket(body);
   c.header("Cache-Control", "no-store");
+  return v.basket(body);
+}
+
+app.post("/api/v1/basket", async (c) => {
+  const req = await basketRequest(c);
   return c.json(await q.basket(db(c), req.items, req.place, req.maxStores));
+});
+
+// The same basket in every shop of the country: the best shop of each chain.
+app.post("/api/v1/basket/country", async (c) => {
+  const req = await basketRequest(c);
+  return c.json(await q.basketCountry(db(c), req.items, req.place));
 });
 
 // ---------------------------------------------------------------- errors

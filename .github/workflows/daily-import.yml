@@ -136,6 +136,7 @@ jobs:
         run: |
           python -u match_products.py run --regroup
           python -u price_trend.py run
+          python -u chain_spread.py run
 
       - name: The chains' current leaflets
         # Addresses only, from the chains' own pages; one page at a time. Never fails the job.

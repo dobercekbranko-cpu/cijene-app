@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useApp } from '../state/AppState'
-import { byMonth, byShop, parseAmount, todayIso } from '../lib/spending'
+import { byMonth, byShop, byYear, parseAmount, todayIso, yearsOf } from '../lib/spending'
 import { formatDateLong, formatEur, plural } from '../lib/format'
 import { PageTitle } from '../components/bits'
 import { DeleteButton } from '../components/DeleteButton'
+import { Segments } from '../components/RangeChoice'
 import { newId } from '../storage/profileStore'
 
 const MONTHS = ['Siječanj', 'Veljača', 'Ožujak', 'Travanj', 'Svibanj', 'Lipanj', 'Srpanj', 'Kolovoz', 'Rujan', 'Listopad', 'Studeni', 'Prosinac']
@@ -18,7 +19,12 @@ export default function SpendingPage() {
   const months = byMonth(list, today)
   const now = months[0]
   const shops = byShop(list, now.month)
-  const most = Math.max(1, ...months.map((m) => m.total))
+  const years = yearsOf(list, today)
+  const [view, setView] = useState('')
+  const year = years.includes(view) ? byYear(list, view, today) : null
+  const shown = year ? year.months : months
+  const yearShops = year ? byShop(list, year.year) : []
+  const most = Math.max(1, ...shown.map((m) => m.total))
   const left = budget - now.total
 
   const [amount, setAmount] = useState('')
@@ -36,7 +42,7 @@ export default function SpendingPage() {
       setError('Upišite iznos s računa, npr. 23,40.')
       return
     }
-    setSettings((s) => ({ spending: [{ id: newId('buy'), date: date || today, amount: n, where: where.trim() || 'Ostalo' }, ...(s.spending ?? [])].slice(0, 1000) }))
+    setSettings((s) => ({ spending: [{ id: newId('buy'), date: date || today, amount: n, where: where.trim() || 'Ostalo' }, ...(s.spending ?? [])].slice(0, 5000) }))
     setAmount('')
     setError(null)
     setSaved(`Spremljeno: ${formatEur(n)}.`)
@@ -138,11 +144,17 @@ export default function SpendingPage() {
       {list.length > 0 && (
         <>
           <section aria-labelledby="mon-h" className="band">
-            <h2 id="mon-h" className="h-part mb-2">
-              Zadnjih šest mjeseci
+            <h2 id="mon-h" className="h-part">
+              Po mjesecima
             </h2>
-            <ul className="flex flex-col gap-1.5">
-              {months.map((m) => (
+            <Segments legend="Razdoblje" options={[{ value: '', label: '6 mjeseci' }, ...years.slice(0, 3).map((y) => ({ value: y, label: `${y}.` }))]} value={year ? view : ''} onChange={setView} />
+            {year && (
+              <p className="mt-3">
+                U {year.year}. ukupno <strong className="num text-xl">{formatEur(year.total)}</strong>, prosječno <span className="num">{formatEur(year.average)}</span> na mjesec.
+              </p>
+            )}
+            <ul className="mt-3 flex flex-col gap-1.5">
+              {shown.map((m) => (
                 <li key={m.month} className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-2">
                   <span>{monthName(m.month)}</span>
                   <span aria-hidden="true" className="h-3 rounded-r bg-sea" style={{ width: `${(m.total / most) * 100}%` }} />
@@ -150,6 +162,19 @@ export default function SpendingPage() {
                 </li>
               ))}
             </ul>
+            {yearShops.length > 1 && (
+              <>
+                <h3 className="mt-4 font-semibold">Gdje ste trošili {year?.year}.</h3>
+                <ul className="mt-1 border-t border-line pt-2">
+                  {yearShops.slice(0, 10).map((s) => (
+                    <li key={s.where} className="flex justify-between gap-3 py-0.5">
+                      <span className="min-w-0 break-words">{s.where}</span>
+                      <span className="num shrink-0 font-semibold">{formatEur(s.total)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </section>
           <section aria-labelledby="last-h">
             <h2 id="last-h" className="h-part mb-2">

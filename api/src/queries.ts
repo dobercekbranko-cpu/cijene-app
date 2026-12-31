@@ -863,6 +863,44 @@ function typicalFilter(sql: Sql, src: string) {
     plausible AS (SELECT x.* FROM ${sql(src)} x, med WHERE x.per_unit >= ${PLAUSIBLE_SHARE} * med.m)`;
 }
 
+/** CTEs for a basket: req (its rows), opts (what each shop has for each row) and typical (usual price per unit). */
+function basketOptions(sql: Sql, wanted: object[], p: Place) {
+  return sql`
+      req AS (
+        SELECT * FROM jsonb_to_recordset(${JSON.stringify(wanted)}::text::jsonb) AS r(k int, pid int, gid int, qty float8)
+      ),
+      cand AS (
+        SELECT r.k, r.pid AS req_pid, false AS is_similar, ci.id AS item_id, ci.chain_code, ci.quantity, ci.unit,
+               pp.id AS product_id, pp.name, pp.brand, pp.sold_by_weight, pp.size_amount, pp.size_unit
+        FROM req r JOIN products pp ON pp.id = r.pid JOIN chain_items ci ON ci.product_id = pp.id
+        WHERE r.gid IS NULL
+        UNION ALL
+        SELECT r.k, r.pid, true, ci.id, ci.chain_code, ci.quantity, ci.unit,
+               pp.id, pp.name, pp.brand, pp.sold_by_weight, pp.size_amount, pp.size_unit
+        FROM req r JOIN products pp ON pp.similar_group_id = r.gid JOIN chain_items ci ON ci.product_id = pp.id
+        WHERE r.gid IS NOT NULL
+      ),
+      ${nearCte(sql, p)}, ${pricedCtes(sql)},
+      opts AS (
+        SELECT c.k, c.is_similar, c.req_pid, pr.store_id, c.product_id, c.name, c.brand, c.quantity, c.unit,
+               c.sold_by_weight, c.size_amount::float8 AS size_amount, c.size_unit,
+               coalesce(pr.special_price, pr.price)::float8 AS eff, ${perUnit(sql)} AS per_unit
+        FROM cand c JOIN priced pr ON pr.item_id = c.item_id
+        WHERE pr.available
+      ),
+      typical AS (
+        SELECT k, percentile_cont(0.5) WITHIN GROUP (ORDER BY per_unit) AS med
+        FROM opts WHERE is_similar GROUP BY k
+      )`;
+}
+
+/** What each row of a basket may use: its product (exact), or every product of its group (similar). */
+function wantedRows(resolved: { pid: number | null; gid: number | null }[], items: BasketItem[]) {
+  return resolved
+    .map((r, k) => ({ k, pid: r.pid, gid: items[k].match === "similar" ? r.gid : null, qty: items[k].qty }))
+    .filter((r) => r.pid !== null || r.gid !== null);
+}
+
 /** Up to 6 other products of the same similar group sold nearby, cheapest per kg/l/piece first,
  *  each with its cheapest nearby store. */
 export async function similarNearby(sql: Sql, pid: number, gid: number, p: Place) {
@@ -907,40 +945,10 @@ export async function similarNearby(sql: Sql, pid: number, gid: number, p: Place
 
 export async function basket(sql: Sql, items: BasketItem[], p: Place, maxStores: number) {
   const [resolved, stores] = await Promise.all([resolve(sql, items.map((i) => i.key)), storesNear(sql, p)]);
-  // What each item may use: its product (exact), or every product of its group (similar).
-  const req = resolved.map((r, k) => {
-    const similar = items[k].match === "similar" && r.gid !== null;
-    return { k, pid: r.pid, gid: similar ? r.gid : null };
-  });
-  const wanted = req.filter((r) => r.pid !== null || r.gid !== null);
+  const wanted = wantedRows(resolved, items);
   const rows: any[] = wanted.length
     ? await sql`
-      WITH req AS (
-        SELECT * FROM jsonb_to_recordset(${JSON.stringify(wanted)}::text::jsonb) AS r(k int, pid int, gid int)
-      ),
-      cand AS (
-        SELECT r.k, r.pid AS req_pid, false AS is_similar, ci.id AS item_id, ci.chain_code, ci.quantity, ci.unit,
-               pp.id AS product_id, pp.name, pp.brand, pp.sold_by_weight, pp.size_amount, pp.size_unit
-        FROM req r JOIN products pp ON pp.id = r.pid JOIN chain_items ci ON ci.product_id = pp.id
-        WHERE r.gid IS NULL
-        UNION ALL
-        SELECT r.k, r.pid, true, ci.id, ci.chain_code, ci.quantity, ci.unit,
-               pp.id, pp.name, pp.brand, pp.sold_by_weight, pp.size_amount, pp.size_unit
-        FROM req r JOIN products pp ON pp.similar_group_id = r.gid JOIN chain_items ci ON ci.product_id = pp.id
-        WHERE r.gid IS NOT NULL
-      ),
-      ${nearCte(sql, p)}, ${pricedCtes(sql)},
-      opts AS (
-        SELECT c.k, c.is_similar, c.req_pid, pr.store_id, c.product_id, c.name, c.brand, c.quantity, c.unit,
-               c.sold_by_weight, c.size_amount::float8 AS size_amount, c.size_unit,
-               coalesce(pr.special_price, pr.price)::float8 AS eff, ${perUnit(sql)} AS per_unit
-        FROM cand c JOIN priced pr ON pr.item_id = c.item_id
-        WHERE pr.available
-      ),
-      typical AS (
-        SELECT k, percentile_cont(0.5) WITHIN GROUP (ORDER BY per_unit) AS med
-        FROM opts WHERE is_similar GROUP BY k
-      )
+      WITH ${basketOptions(sql, wanted, p)}
       SELECT DISTINCT ON (o.k, o.store_id) o.*
       FROM opts o LEFT JOIN typical t ON t.k = o.k
       -- A substitute far below the usual price per kg/l/piece is almost always a price for one
@@ -1003,6 +1011,75 @@ export async function basket(sql: Sql, items: BasketItem[], p: Place, maxStores:
       a.store.id - b.store.id,
   );
   return { stores: keepEveryChain(out, maxStores), stores_compared: out.length };
+}
+
+/** All of Croatia: well over the longest way across it, in km. */
+const COUNTRY_KM = 700;
+
+/**
+ * The whole basket in every shop of the country: for each chain its best shop (the most products,
+ * then the lowest total, then the nearest) and how many of its shops cost the same. Only sums leave
+ * the database: line by line this would be hundreds of thousands of rows.
+ */
+export async function basketCountry(sql: Sql, items: BasketItem[], p: Place) {
+  const resolved = await resolve(sql, items.map((i) => i.key));
+  const wanted = wantedRows(resolved, items);
+  if (!wanted.length) return { items: items.length, stores_compared: 0, stores_complete: 0, chains: [] };
+  const rows: any[] = await sql`
+    WITH ${basketOptions(sql, wanted, { ...p, radiusKm: COUNTRY_KM, chains: null, stores: null })},
+    best AS (
+      SELECT DISTINCT ON (o.k, o.store_id) o.k, o.store_id, o.eff
+      FROM opts o LEFT JOIN typical t ON t.k = o.k
+      WHERE NOT o.is_similar OR o.product_id = o.req_pid OR o.per_unit >= ${PLAUSIBLE_SHARE} * t.med
+      ORDER BY o.k, o.store_id, CASE WHEN o.is_similar THEN o.per_unit ELSE 0 END, o.product_id IS DISTINCT FROM o.req_pid, o.eff, o.product_id
+    ),
+    sums AS (
+      SELECT b.store_id, count(*)::int AS found, sum(round((b.eff * r.qty * 100)::numeric))::float8 AS cents
+      FROM best b JOIN req r USING (k) GROUP BY 1
+    ),
+    ranked AS (
+      SELECT n.*, s.found, s.cents,
+             count(*) OVER (PARTITION BY n.chain_code, s.found, s.cents)::int AS same,
+             row_number() OVER (PARTITION BY n.chain_code ORDER BY s.found DESC, s.cents, (n.location_precision = 'town'), n.distance_km, n.id) AS place
+      FROM sums s JOIN near n ON n.id = s.store_id
+    )
+    SELECT r.*, c.name AS chain_name, (SELECT count(*) FROM sums)::int AS compared,
+           (SELECT count(*) FROM sums WHERE found = ${items.length})::int AS complete
+    FROM ranked r JOIN chains c ON c.code = r.chain_code WHERE r.place = 1
+    ORDER BY r.found DESC, r.cents, r.distance_km, r.id`;
+  return {
+    items: items.length,
+    stores_compared: rows[0]?.compared ?? 0,
+    stores_complete: rows[0]?.complete ?? 0,
+    chains: rows.map((r) => ({ store: storeOut(r), total: r.cents / 100, found: r.found, same_total: r.same })),
+  };
+}
+
+/** How much a chain's regular prices differ between its own shops, and the products that differ the most. */
+export async function chainSpread(sql: Sql, chain: string | null) {
+  const chains = await sql`
+    SELECT d.chain_code AS chain, c.name AS chain_name, d.shops, d.products, d.differ, d.day::text AS day
+    FROM chain_spread d JOIN chains c ON c.code = d.chain_code ORDER BY c.name`;
+  const rows: any[] = chain
+    ? await sql`
+      SELECT p.id, p.name, p.brand, p.size_amount::float8 AS amount, p.size_unit, d.low::float8 AS low, d.high::float8 AS high,
+             d.low_shops, d.high_shops, d.shops, a.address AS low_address, a.city AS low_city, b.address AS high_address, b.city AS high_city
+      FROM chain_spread_products d JOIN products p ON p.id = d.product_id
+      JOIN stores a ON a.id = d.low_store JOIN stores b ON b.id = d.high_store
+      WHERE d.chain_code = ${chain} ORDER BY d.high / d.low DESC, p.id`
+    : [];
+  return {
+    chains: chains.map((c: any) => ({ ...c })),
+    products: rows.map((r) => ({
+      key: `p:${r.id}`,
+      name: tidyName(r.name, r.brand),
+      brand: tidyBrand(r.brand),
+      ...(niceSize(r.amount, r.size_unit) ?? { quantity: null, unit: null }),
+      low: { price: r.low, shops: r.low_shops, address: tidyPlace(r.low_address), city: tidyPlace(r.low_city) },
+      high: { price: r.high, shops: r.high_shops, address: tidyPlace(r.high_address), city: tidyPlace(r.high_city) },
+      shops: r.shops,
+    })),
+  };
 }
 
 /** The first `max` of a ranked list, but with the best store of every chain in it: a chain with

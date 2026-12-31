@@ -299,7 +299,7 @@ function historySeries(p: MockProduct, days: number): HistorySeries[] {
 
 export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
   const ms = opts.delayMs ?? 220
-  return {
+  const mock: CijeneApi = {
     isSample: true,
     meta: (signal) =>
       wait(
@@ -525,6 +525,34 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
 
     history: (key, days, signal) => wait(() => ({ series: historySeries(mustFind(key), days), approximate: true }), signal, ms),
 
+    basketCountry: (req, signal) =>
+      mock.basket({ ...req, radius_km: 1000, max_stores: 1000, chains: undefined, stores: undefined }, signal).then(({ stores }) => {
+        const chains = new Map<string, { store: Store; total: number; found: number; same_total: number }>()
+        for (const b of stores) {
+          const c = chains.get(b.store.chain)
+          if (!c) chains.set(b.store.chain, { store: b.store, total: b.total, found: b.lines.length, same_total: 1 })
+          else if (c.total === b.total && c.found === b.lines.length) c.same_total++
+        }
+        return { items: req.items.length, stores_compared: stores.length, stores_complete: stores.filter((b) => b.complete).length, chains: [...chains.values()] }
+      }),
+
+    chainDifferences: (chain, signal) =>
+      wait(
+        () => ({
+          chains: CHAINS.map((c, i) => ({ chain: c.code, chain_name: c.name, shops: 60 + i * 40, products: 9000 + i * 700, differ: 300 + i * 900, day: '2026-12-29' })),
+          products: chain
+            ? PRODUCTS.slice(0, 5).map((p, i) => ({
+                ...toProduct(p),
+                low: { price: 1.29 + i, shops: 12 - i, address: 'Ilica 1', city: 'Zagreb' },
+                high: { price: 1.99 + i, shops: i + 1, address: 'Riva 5', city: 'Split' },
+                shops: 60,
+              }))
+            : [],
+        }),
+        signal,
+        ms,
+      ),
+
     leaflets: (signal) => wait(sampleLeaflets, signal, ms),
 
     trends: (days, signal) => wait(() => sampleTrends(days), signal, ms),
@@ -540,4 +568,5 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
         ms,
       ),
   }
+  return mock
 }

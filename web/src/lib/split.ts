@@ -12,6 +12,10 @@ export const MIN_SAVING = 0.5
 /** What an hour of the person's time is worth to them, in euros; 0 = do not count time. */
 export const TIME_VALUES = [0, 5, 8, 12] as const
 
+/** The second store is suggested only when it saves at least this many percent of the basket. */
+export const SAVING_PERCENTS = [0, 5, 10, 15, 20] as const
+export const DEFAULT_SAVING_PERCENT = 10
+
 export interface SplitPart {
   store: Store
   /** Keys of the products to buy here. */
@@ -40,15 +44,18 @@ const km = (a: Point, b: Point) => distanceKm(a.lat, a.lon, b.lat, b.lon)
  * The best way to split the basket between two nearby stores, or null when one store is as good.
  * Every product is bought in the cheaper of the two. Trip: you -> A -> B -> you, compared with the
  * trip to the cheapest store that has everything. Stores known only by their town are left out:
- * their distance is not real.
+ * their distance is not real. minPercent: the least saving worth a second store, in percent of the
+ * basket in one store.
  */
-export function bestSplit(baskets: StoreBasket[], you: Point, eurPerHour = 0): SplitPlan | null {
+export function bestSplit(baskets: StoreBasket[], you: Point, eurPerHour = 0, minPercent = 0): SplitPlan | null {
   const stores = baskets.filter((b) => b.store.location_precision !== 'town' && b.lines.length > 0)
   const single = baskets.find((b) => b.complete) ?? null
   const keys = baskets.length ? [...baskets[0].lines.map((l) => l.key), ...baskets[0].missing.map((m) => m.key)] : []
   if (keys.length < 2) return null
   const prices = stores.map((b) => new Map(b.lines.map((l) => [l.key, l.line_total])))
   const singleKm = single && single.store.location_precision !== 'town' ? 2 * km(you, single.store) : null
+
+  const least = Math.max(MIN_SAVING, single ? money((single.total * minPercent) / 100) : 0)
 
   let best: SplitPlan | null = null
   let bestCost = Infinity
@@ -78,7 +85,7 @@ export function bestSplit(baskets: StoreBasket[], you: Point, eurPerHour = 0): S
       const timeCost = money((extraMinutes / 60) * eurPerHour)
       const total = money(a.total + b.total)
       const saving = single ? money(single.total - total) : null
-      if (saving !== null && (saving < MIN_SAVING || saving - timeCost < MIN_SAVING)) continue
+      if (saving !== null && (saving < least || saving - timeCost < MIN_SAVING)) continue
       const cost = total + timeCost
       if (cost < bestCost - 0.005 || (Math.abs(cost - bestCost) <= 0.005 && best && extraKm < best.extraKm)) {
         bestCost = cost

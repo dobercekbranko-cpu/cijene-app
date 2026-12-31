@@ -323,6 +323,33 @@ export interface TrendsResponse {
   down: PriceMover[]
 }
 
+/** The basket in all shops of the country: the best shop of every chain, chains with everything first. */
+export interface CountryBasketResponse {
+  /** Lines in the basket. */
+  items: number
+  stores_compared: number
+  stores_complete: number
+  chains: { store: Store; total: number; found: number; same_total: number }[]
+}
+
+/** One product with different regular prices in the shops of one chain. */
+export interface ChainDifference {
+  key: ProductKey
+  name: string
+  brand: string | null
+  quantity: string | null
+  unit: string | null
+  low: { price: number; shops: number; address: string | null; city: string | null }
+  high: { price: number; shops: number; address: string | null; city: string | null }
+  shops: number
+}
+
+export interface ChainDifferencesResponse {
+  chains: { chain: string; chain_name: string; shops: number; products: number; differ: number; day: IsoDate | null }[]
+  /** Of the chain asked for, the biggest differences first. */
+  products: ChainDifference[]
+}
+
 export interface Leaflet {
   title: string
   /** null: the chain names only the month, and `valid_to` is its last day. */
@@ -384,4 +411,6 @@ export interface CijeneApi {
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>
   trends(days: HistoryDays, signal?: AbortSignal): Promise<TrendsResponse>
   leaflets(signal?: AbortSignal): Promise<LeafletsResponse>
+  basketCountry(req: BasketRequest, signal?: AbortSignal): Promise<CountryBasketResponse>
+  chainDifferences(chain: string | null, signal?: AbortSignal): Promise<ChainDifferencesResponse>
 }
