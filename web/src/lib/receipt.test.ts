@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bestMatch, judge, parseReceipt, parseTaxCode, searchWords, sizeOf } from './receipt'
+import { bestMatch, bestReading, judge, parseReceipt, parseTaxCode, searchWords, sizeOf } from './receipt'
 
 const CHAINS = [
   { code: 'konzum', name: 'Konzum' },
@@ -73,6 +73,11 @@ it('says when lines are missing, and takes the quantity from the line below', ()
   const r = parseReceipt('Jogurt čvrsti 1,58 A\n2 x 0,79\nUKUPNO: 5,00', '2026-12-31')
   expect(r).toEqual({ chain: null, date: null, total: 5, items: [{ name: 'Jogurt čvrsti', qty: 2, paid: 1.58 }], complete: false })
   expect(parseReceipt('nejasna slika', '2026-12-31')).toMatchObject({ total: null, items: [] })
+})
+it('prefers the reading that adds up', () => {
+  const read = (sum: string) => parseReceipt(`SIR 1,29 A\nKRUH 1,49 A\nUKUPNO EUR ${sum}`, '2026-12-31')
+  expect(bestReading([read('2,18'), read('2,178'), read('2,78')])).toMatchObject({ total: 2.78, complete: true })
+  expect(bestReading([parseReceipt('SIR 1,29 A', '2026-12-31'), read('2,18')]).items).toHaveLength(2)
 })
 it('takes the sum after the discounts', () => {
   expect(parseReceipt('SIR 5,00 A\nUKUPNO 5,00\nPOPUST -1,00\nZA PLATITI 4,00', '2026-12-31').total).toBe(4)

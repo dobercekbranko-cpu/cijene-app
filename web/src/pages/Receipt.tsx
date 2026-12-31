@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useApp } from '../state/AppState'
-import { parseReceipt, parseTaxCode, sizeOf, type Receipt } from '../lib/receipt'
+import { bestReading, parseReceipt, parseTaxCode, sizeOf, type Receipt } from '../lib/receipt'
 import { checkReceipt, type Checked } from '../lib/checkReceipt'
 import { readReceipt } from '../lib/readReceipt'
 import { parseAmount, todayIso } from '../lib/spending'
@@ -25,8 +25,9 @@ export default function ReceiptPage() {
     const mine = (work.current = new AbortController())
     setStep({ at: 'reading', share: 0 })
     try {
-      const { text, code } = await readReceipt(file, (share) => !mine.signal.aborted && setStep({ at: 'reading', share }), mine.signal)
-      const receipt = parseReceipt(text, todayIso(), meta?.chains ?? [])
+      const parse = (text: string) => parseReceipt(text, todayIso(), meta?.chains ?? [])
+      const { texts, code } = await readReceipt(file, (text) => parse(text).complete, (share) => !mine.signal.aborted && setStep({ at: 'reading', share }), mine.signal)
+      const receipt = bestReading(texts.map(parse))
       const tax = code ? parseTaxCode(code, receipt.total) : null
       if (tax) Object.assign(receipt, { date: tax.date, total: tax.total, complete: Math.abs(receipt.items.reduce((s, i) => s + i.paid, 0) - tax.total) < 0.015 })
       if (mine.signal.aborted) return

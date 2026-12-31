@@ -102,7 +102,7 @@ it('says which basket products will be cheaper in a few days, and lists all comi
 it('reads a receipt, compares it with the price list and adds it to the spending', async () => {
   const day = todayIso()
   const read = vi.spyOn(reader, 'readReceipt').mockResolvedValue({
-    text: `KONZUM plus d.o.o.\n${day.split('-').reverse().join('.')}. 17:45\nDUKAT TRAJ. MLIJ. 2,8% 1L\n2 x 1,99  3,98 A\nKRUH POLUBIJELI 600G  1,19 A\nNEPOZNATO 1,00 A\nUKUPNO EUR 6,17`,
+    texts: [`KONZUM plus d.o.o.\n${day.split('-').reverse().join('.')}. 17:45\nDUKAT TRAJ. MLIJ. 2,8% 1L\n2 x 1,99  3,98 A\nKRUH POLUBIJELI 600G  1,19 A\nNEPOZNATO 1,00 A\nUKUPNO EUR 6,17`],
     code: null,
   })
   const user = open('/racun')
@@ -125,7 +125,7 @@ it('reads a receipt, compares it with the price list and adds it to the spending
 })
 
 it('says so when a picture has no prices', async () => {
-  vi.spyOn(reader, 'readReceipt').mockResolvedValue({ text: 'mačka na kauču', code: null })
+  vi.spyOn(reader, 'readReceipt').mockResolvedValue({ texts: ['mačka na kauču'], code: null })
   const user = open('/racun')
   await user.upload(await screen.findByLabelText('Odaberi sliku', undefined, slow), new File(['x'], 'a.jpg', { type: 'image/jpeg' }))
   expect((await screen.findByRole('alert', undefined, slow)).textContent).toMatch(/nismo našli cijene/)

@@ -83,6 +83,12 @@ export function parseReceipt(text: string, today: string, chains: { code: string
   }
 }
 
+/** The best of several readings of one receipt: one that adds up, else the one with most products. */
+export function bestReading(all: Receipt[]): Receipt {
+  const worth = (r: Receipt) => (r.complete ? 1000 : 0) + (r.total !== null ? 100 : 0) + r.items.length
+  return all.reduce((a, b) => (worth(b) > worth(a) ? b : a))
+}
+
 const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length
 /** Without what the edge of the paper leaves at the beginning ("E   MLIJEKO", ": Jaja"). */
 const clean = (s: string) => s.replace(/^[^\p{L}\d]*(?:[\p{L}\d]\s{2,})?[^\p{L}\d]*/u, '').replace(/\s+/g, ' ').trim()
