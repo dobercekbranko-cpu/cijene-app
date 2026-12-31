@@ -139,7 +139,7 @@ jobs:
           code=${PIPESTATUS[0]}; set -e
           echo "exit code: $code (3 expected)"
           test "$code" -eq 3
-          grep -q "kaufland: stores fell" out.txt
+          grep -q "PROBLEM: kaufland: .* instead of" out.txt
           got=$(psql "$DATABASE_URL" -tAc "SELECT max(last_seen) FROM stores WHERE chain_code = 'lidl'")
           echo "Lidl prices are from: $got"
           test "$got" = "$(python -c "import datetime as d; print(d.date.fromisoformat('$D3') - d.timedelta(days=1))")"

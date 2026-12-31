@@ -116,11 +116,14 @@ def record_and_check(conn, archive_date, cities, wanted, results, seconds, fallb
     for w in wanted:
         r = results.get(w) or {"status": "missing"}
         cur.execute(
-            """SELECT c.stores, c.price_rows, c.source_date FROM import_run_chains c
-               JOIN import_runs r ON r.id = c.run_id
-               WHERE c.chain = %s AND c.status IN ('loaded', 'fallback') AND c.stores > 0
-                 AND r.cities = %s
-               ORDER BY r.id DESC LIMIT %s""", (w, cities, USUAL_LOADS))
+            # one row a day (its last load): a file loaded twice is not two days of falling
+            """SELECT stores, price_rows, source_date FROM (
+                 SELECT DISTINCT ON (c.source_date) c.stores, c.price_rows, c.source_date FROM import_run_chains c
+                 JOIN import_runs r ON r.id = c.run_id
+                 WHERE c.chain = %s AND c.status IN ('loaded', 'fallback') AND c.stores > 0
+                   AND r.cities = %s AND c.source_date < %s
+                 ORDER BY c.source_date DESC, r.id DESC) d
+               ORDER BY source_date DESC LIMIT %s""", (w, cities, r.get("source_date") or archive_date, USUAL_LOADS))
         before = cur.fetchall()          # newest first
         prev = before[0] if before else None
         st = r["status"]
