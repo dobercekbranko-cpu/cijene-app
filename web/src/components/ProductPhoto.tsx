@@ -14,21 +14,26 @@ interface Pictured {
 }
 
 /**
- * The product standing on a shelf: its photo, or a drawn pack when there is none or it fails to
- * load. Always decorative for screen readers, because the name stands beside it.
+ * The product standing on a shelf: its photo, or a drawn pack when there is none, it fails to load,
+ * or it is still on its way (the photo site can be slow for minutes). Always decorative for screen readers, because the name stands beside it.
  */
 export function ProductPicture({ p, className = 'h-16 w-14', large = false }: { p: Pictured; className?: string; large?: boolean }) {
   const [failed, setFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const src = large ? p.image_url : (p.thumb_url ?? p.image_url)
   if (!src || failed) return <Pack name={p.name} brand={p.brand} unit={p.unit} className={`shrink-0 ${className}`} />
   return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className={`shrink-0 photo object-contain object-bottom mix-blend-multiply ${className}`}
-    />
+    <span className={`relative block shrink-0 ${className}`}>
+      {!loaded && <Pack name={p.name} brand={p.brand} unit={p.unit} className="absolute inset-0 size-full" />}
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+        className={`photo absolute inset-0 size-full object-contain object-bottom mix-blend-multiply ${loaded ? '' : 'opacity-0'}`}
+      />
+    </span>
   )
 }
 

@@ -45,6 +45,10 @@ if (items.length) {
     const p = b.prices ?? b.stores;
     return p?.length && `${p.length} shops, cheapest ${JSON.stringify(p[0].price)} EUR`;
   });
+  // A product with similar ones beside it asks the most of the database.
+  const like = (await ask("search nutella", `/search?q=nutella&limit=20&${near}`, (b) => b.results?.length && `${b.results.length} found`))?.results.find((x) => x.similar_group);
+  if (like) await ask("product with similar ones", `/products/${encodeURIComponent(like.key)}/prices?${near}`, (b) =>
+    b.prices && b.similar && `${b.prices.length} shops, ${b.similar.length} similar`);
   await ask("price chart", `/products/${key}/history?days=30`, (b) => b.series?.length && `${b.series.length} chains`);
   await ask("basket", "/basket", (b) => b.stores?.length && b.stores[0].total > 0 &&
     `${b.stores.length} shops, first ${b.stores[0].store.chain_name} ${b.stores[0].total} EUR, ` +
