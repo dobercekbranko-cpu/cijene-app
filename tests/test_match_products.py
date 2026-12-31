@@ -20,6 +20,13 @@ class NewChains(unittest.TestCase):
                                 ("kom", "0.3", (False, None)), ("", "", (False, None))):
             self.assertEqual(m.size_from_fields("tommy", unit, qty), want, (unit, qty))
 
+    def test_size_with_free_extra(self):
+        from match_products import size_from_name
+        self.assertEqual(size_from_name("nutella 750 g + 75 g gratis"), ("g", 825.0))
+        self.assertEqual(size_from_name("nutella 450 g+50 g gratis"), ("g", 500.0))
+        self.assertEqual(size_from_name("sok 1l+0,5l gratis"), ("ml", 1500.0))
+        self.assertEqual(size_from_name("kava 100 g + salica gratis"), ("g", 100.0))
+
     def test_own_brands(self):
         self.assertTrue(item("ktc", "Mlijeko 1 l", "KTC").private)
         self.assertFalse(item("dukat", "Mlijeko 1 l", "Dukat").private)

@@ -1,0 +1,49 @@
+name: Slow queries
+
+# Looks at the live database only: how long the API's queries for a product take, and why.
+# Started by hand (Actions -> Slow queries -> Run workflow).
+
+on:
+  workflow_dispatch:
+    inputs:
+      products:
+        description: "Product numbers, separated by commas"
+        default: "95350,89625,98962"
+      radius:
+        description: "Kilometres around the centre of Zagreb"
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PRODUCTS: ${{ inputs.products }}
+      RADIUS: ${{ inputs.radius }}
+    steps:
+      - name: Hide the database address in the log
+        run: |
+          python3 - <<'EOF'
+          import os
+          from urllib.parse import unquote, urlsplit
+          u = urlsplit(os.environ.get("DATABASE_URL", ""))
+          host = u.hostname or ""
+          for part in {host, host.split(".")[0], host.split(".")[0].removesuffix("-pooler"), u.password or "", unquote(u.password or "")}:
+              if len(part) > 5:
+                  print(f"::add-mask::{part}")
+          EOF
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd api && npm ci --silent
+      - name: Time the queries
+        run: |
+          cp .github/scripts/slow_queries.mjs api/slow_queries.mts
+          sed -i 's#../../api/src/#./src/#' api/slow_queries.mts
+          cd api && npx --no-install esbuild slow_queries.mts --bundle --platform=node --format=esm --outfile=slow_queries.out.mjs --log-level=warning --external:postgres
+          node slow_queries.out.mjs

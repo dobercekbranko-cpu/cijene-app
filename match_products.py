@@ -133,6 +133,7 @@ UNITS = {"kg": ("g", 1000), "g": ("g", 1), "gr": ("g", 1), "dag": ("g", 10), "mg
 NUM = r"(\d+(?:[.,]\d+)?)"
 RE_MULTI = re.compile(r"(\d+)\s*[x×*]\s*" + NUM + r"\s*(kg|gr|g|dag|mg|lit|l|dl|cl|ml)\b")
 RE_SIZE = re.compile(NUM + r"\s*(kg|gr|g|dag|mg|lit|l|dl|cl|ml)\b")
+RE_FREE = re.compile(RE_SIZE.pattern + r"\s*\+\s*" + RE_SIZE.pattern + r"\s*(?:gratis|besplatno|free)\b")
 RE_COUNT = re.compile(r"\b(\d+)\s*(?:/\s*1\b|kom\b|kos\b|pcs\b|kom\.)")
 RE_PCT = re.compile(NUM + r"\s*%")
 RE_COUNT_ANY = re.compile(r"\b(\d+)\s*(?:/\s*1\b|kom\b|kos\b|pcs\b|kom\.|x\b)")
@@ -153,6 +154,11 @@ def size_from_name(n):
         cnt, val, u = m[-1].groups()
         kind, mul = UNITS[u]
         return kind, int(cnt) * (f(val) or 0) * mul
+    m = RE_FREE.search(n)  # "750 g + 75 g gratis" is a jar of 825 g
+    if m:
+        val, u, extra, unit = m.groups()
+        if UNITS[u][0] == UNITS[unit][0]:
+            return UNITS[u][0], f(val) * UNITS[u][1] + f(extra) * UNITS[unit][1]
     m = list(RE_SIZE.finditer(n))
     if m:
         val, u = m[-1].groups()
