@@ -12,6 +12,7 @@ alone (the app then links to its page). A viewer opens inside the app only when 
 import argparse
 import datetime as dt
 import html
+import json
 import re
 import sys
 import time
@@ -467,6 +468,68 @@ def read(chain, today):
     return list(rows.values())
 
 
+# ---------------------------------------------------------------- special offers that start in the next days
+
+def kaufland_offers(text, today):
+    """Offers of the next days from Kaufland's offers page, which carries them as JSON:
+    (code, barcode or None, name, size, price, first day, last day)."""
+    start = text.index('{"component":"OfferTemplate"')
+    data, _ = json.JSONDecoder().raw_decode(text, start)
+    out = {}
+    for cycle in data["props"]["offerData"]["cycles"]:
+        for category in cycle["categories"]:
+            for o in category["offers"]:
+                begins, ends = (dt.date.fromisoformat(o.get(k) or category[k]) for k in ("dateFrom", "dateTo"))
+                price = o.get("price")
+                if not today < begins <= today + dt.timedelta(days=AHEAD) or not price or not o.get("klNr"):
+                    continue        # without a price: only for holders of the chain's card
+                second = re.sub(r"\s*MPC\s[^\n]*", "", o.get("subtitle") or "")
+                name = re.sub(r"\s+", " ", f"{o['title']} {second}").strip()
+                ean = re.search(r"/(\d{13}|\d{8})(?:_|\b)", o.get("listImage") or "")
+                out[o["klNr"], begins] = (o["klNr"], ean and ean[1], name, (o.get("unit") or "").strip() or None, round(float(price), 2), begins, ends)
+    return list(out.values())
+
+
+def coming(today):
+    """{chain: offers that start in the next days}, for the chains that publish them as text."""
+    try:
+        offers = kaufland_offers(get("https://www.kaufland.hr/ponuda/pregled.html", 12_000_000)[2].decode("utf-8", "replace"), today)
+    except (Refused, OSError, ValueError, KeyError, TypeError) as e:
+        print(f"  coming offers of kaufland: {type(e).__name__} {e}")
+        return {}
+    print(f"kaufland: {len(offers)} offers start in the next days, for example")
+    for o in offers[:3] + offers[len(offers) // 2:len(offers) // 2 + 5]:
+        print("    " + " | ".join(str(x) for x in o))
+    return {"kaufland": offers}
+
+
+# A coming offer belongs to a product by the chain's own code (with or without leading zeros) or its
+# barcode. now_price: the regular price in most of the chain's shops today.
+MATCH_COMING = """
+    UPDATE coming_offers o SET product_id = i.product_id, now_price = i.price
+    FROM (SELECT DISTINCT ON (o.chain_code, o.code) o.chain_code, o.code, ci.product_id, g.price
+          FROM coming_offers o
+          JOIN chain_items ci ON ci.chain_code = o.chain_code
+               AND (ltrim(ci.item_code, '0') = ltrim(o.code, '0') OR ltrim(ci.ean, '0') = ltrim(o.ean, '0'))
+          LEFT JOIN LATERAL (SELECT gp.price FROM group_prices gp JOIN price_groups pg ON pg.id = gp.group_id
+                             WHERE gp.item_id = ci.id ORDER BY pg.store_count DESC NULLS LAST LIMIT 1) g ON true
+          WHERE o.chain_code = %s
+          ORDER BY o.chain_code, o.code, (ltrim(ci.item_code, '0') = ltrim(o.code, '0')) DESC, ci.product_id) i
+    WHERE i.chain_code = o.chain_code AND i.code = o.code"""
+
+
+def write_coming(cur, found, today):
+    cur.execute("DELETE FROM coming_offers WHERE valid_from <= %s", (today,))
+    for chain, offers in found.items():
+        cur.execute("DELETE FROM coming_offers WHERE chain_code = %s", (chain,))
+        cur.executemany("""INSERT INTO coming_offers (chain_code, code, ean, name, size, price, valid_from, valid_to)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""", [(chain, *o) for o in offers])
+        cur.execute(MATCH_COMING, (chain,))
+        cur.execute("""SELECT count(*), count(product_id), count(*) FILTER (WHERE price < now_price) FROM coming_offers
+                       WHERE chain_code = %s""", (chain,))
+        print("%d coming offers of " % (len(offers)) + chain + ": %d stored, %d of a known product, %d cheaper than now" % cur.fetchone())
+
+
 def read_all(chains, today):
     """{chain: (state, rows)}; state: ok / none / refused / error."""
     out = {}
@@ -495,6 +558,7 @@ def run(today):
     import os
     import psycopg
     found = read_all(list(PAGES), today)
+    offers = coming(today)
     if not any(rows for _, rows in found.values()):
         sys.exit("no leaflet could be read from any chain")
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=30) as conn, conn.cursor() as cur:
@@ -516,6 +580,7 @@ def run(today):
                                ON CONFLICT (chain_code, url) DO UPDATE SET title = EXCLUDED.title, valid_from = EXCLUDED.valid_from,
                                  valid_to = EXCLUDED.valid_to, frame_url = EXCLUDED.frame_url, pictures = EXCLUDED.pictures, cover = EXCLUDED.cover""",
                             (chain, *r))
+        write_coming(cur, offers, today)
         cur.execute("SELECT count(*), count(DISTINCT chain_code) FROM leaflets")
         n, chains = cur.fetchone()
         print(f"{n} leaflets of {chains} chains in the database")
@@ -542,6 +607,7 @@ def main():
         sys.exit(f"no page known for {', '.join(unknown)}")
     if a.cmd == "show":
         read_all(a.chains or list(PAGES), today)
+        coming(today)
     else:
         look(a.chains or list(PAGES))
 

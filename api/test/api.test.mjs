@@ -526,6 +526,26 @@ test("trends: food prices together, by department and by chain", async () => {
   assertError(await call("/trends?days=7"), 400, "invalid_parameter");
 });
 
+test("price index: added up since the first day", async () => {
+  const r = await timed("GET /price-index", "/price-index");
+  assert.equal(r.res.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.days, ["2025-05-16", "2025-06-01", "2025-06-16"]);
+  const of = (region, kind) => r.body.series.find((s) => s.region === region && s.kind === kind);
+  assert.deepEqual(of("all", "all").values, [0, 0.01, 0.03]);
+  assert.deepEqual(of("coast", "chain").values, [null, 0, 0.02]);
+  assert.equal(of("coast", "chain").chain_name, "Konzum");
+  assert.deepEqual(of("gap", "all").values, [0.001, null, 0.03]);
+});
+
+test("coming offers: only those that have not begun, with their product", async () => {
+  const r = await timed("GET /coming-offers", "/coming-offers");
+  assert.equal(r.res.status, 200, JSON.stringify(r.body));
+  const [known, other] = r.body.offers;
+  assert.equal(r.body.offers.length, 2, JSON.stringify(r.body));
+  assert.ok(known.key.startsWith("p:") && known.price < known.now_price, JSON.stringify(known));
+  assert.deepEqual([other.key, other.now_price, other.name], [null, null, "Nepoznato"]);
+});
+
 test("leaflets: the current ones by chain, ended ones left out", async () => {
   const r = await timed("GET /leaflets", "/leaflets");
   assert.equal(r.res.status, 200, JSON.stringify(r.body));

@@ -367,6 +367,37 @@ export interface ChainDifferencesResponse {
   products: ChainDifference[]
 }
 
+export type PriceRegion = 'all' | 'coast' | 'inland' | 'gap'
+/**
+ * Food prices on two days a month since May 2025. The change between days i < j is
+ * exp(values[j] - values[i]) - 1. Region "gap" is no sum: exp(value) - 1 is how much dearer the
+ * same products of the same chain were on the coast that day.
+ */
+export interface PriceIndexResponse {
+  days: IsoDate[]
+  series: { region: PriceRegion; kind: 'all' | 'department' | 'chain'; name: string; chain_name: string | null; values: (number | null)[] }[]
+}
+
+/** A special offer that starts in the next days. */
+export interface ComingOffer {
+  /** null: we do not know which of our products it is. */
+  key: ProductKey | null
+  chain: string
+  chain_name: string
+  name: string
+  size: string | null
+  price: number
+  /** Regular price in most of the chain's shops now. */
+  now_price: number | null
+  valid_from: IsoDate
+  valid_to: IsoDate
+  food: boolean
+}
+
+export interface ComingOffersResponse {
+  offers: ComingOffer[]
+}
+
 export interface Leaflet {
   title: string
   /** null: the chain names only the month, and `valid_to` is its last day. */
@@ -428,6 +459,8 @@ export interface CijeneApi {
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>
   trends(days: HistoryDays, signal?: AbortSignal): Promise<TrendsResponse>
   leaflets(signal?: AbortSignal): Promise<LeafletsResponse>
+  priceIndex(signal?: AbortSignal): Promise<PriceIndexResponse>
+  comingOffers(signal?: AbortSignal): Promise<ComingOffersResponse>
   travel(req: TravelRequest, signal?: AbortSignal): Promise<TravelResponse>
   basketCountry(req: BasketRequest, signal?: AbortSignal): Promise<CountryBasketResponse>
   chainDifferences(chain: string | null, signal?: AbortSignal): Promise<ChainDifferencesResponse>

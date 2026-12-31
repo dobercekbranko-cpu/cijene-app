@@ -10,6 +10,7 @@ import { ListSwitcher } from '../components/ListSwitcher'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { SplitCard } from '../components/SplitCard'
 import { CountryBasket } from '../components/CountryBasket'
+import { ComingSoon } from '../components/ComingSoon'
 import { ShareButton } from '../components/ShareButton'
 import { GroupedStores } from '../components/StoreGroups'
 import { LocalDataNotice } from '../components/LocalDataNotice'
@@ -89,6 +90,7 @@ export default function BasketPage() {
           <Link to="/u-trgovini" className="flex min-h-13 items-center justify-center rounded-lg bg-sea px-5 text-lg font-bold text-white hover:bg-sea-dark">
             Krećem u kupnju
           </Link>
+          <ComingSoon keys={priced.map((i) => i.key)} />
           {priced.length > 0 ? <Comparison items={priced} freeCount={free.length} /> : <p className="band">Dodajte barem jedan proizvod s cijenom i usporedit ćemo trgovine.</p>}
           <ShareButton items={items} name={data!.lists.length > 1 ? data!.list.name : ''} />
         </>

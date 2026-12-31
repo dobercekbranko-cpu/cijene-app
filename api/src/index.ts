@@ -165,6 +165,12 @@ app.get("/api/v1/trends", async (c) => ok(c, await q.trends(db(c), v.historyDays
 // How much one chain's prices differ between its own shops.
 app.get("/api/v1/chain-differences", async (c) => ok(c, await q.chainSpread(db(c), v.chains(c.req.query("chain"))?.[0] ?? null), 3600));
 
+// Food prices since May 2025, in all of Croatia, on the coast and inland.
+app.get("/api/v1/price-index", async (c) => ok(c, await q.priceIndex(db(c)), 3600));
+
+// Special offers that start in the next days.
+app.get("/api/v1/coming-offers", async (c) => ok(c, await q.comingOffers(db(c)), 3600));
+
 // The chains' current leaflets, shown from the chains' own sites.
 app.get("/api/v1/leaflets", async (c) => ok(c, await q.leaflets(db(c)), 3600));
 

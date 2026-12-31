@@ -20,6 +20,9 @@ export default function TrendsPage() {
         <PageTitle>Kretanje cijena</PageTitle>
         <p className="mt-2 text-ink-soft">Redovne cijene hrane i pića u svim lancima, bez akcija.</p>
         <RangeChoice days={days} onChange={setDays} />
+        <Link to="/inflacija" className="mt-2 inline-flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
+          Cijene od svibnja 2025., obala i unutrašnjost
+        </Link>
       </div>
       {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Učitavam kretanje cijena…" />}
@@ -81,7 +84,7 @@ function Trend({ t, from, until }: { t: TrendsResponse; from: string; until: str
   )
 }
 
-function Changes({ title, rows }: { title: string; rows: { key: string; name: React.ReactNode; label: string; change: number; note?: string }[] }) {
+export function Changes({ title, rows }: { title: string; rows: { key: string; name: React.ReactNode; label: string; change: number; note?: string }[] }) {
   const id = useId()
   const most = Math.max(0.1, ...rows.map((r) => Math.abs(r.change)))
   return (

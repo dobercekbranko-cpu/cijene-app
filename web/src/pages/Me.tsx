@@ -329,6 +329,7 @@ function Menu() {
         <Item to="/kartice" title="Kartice vjernosti" about={n(s.cards) ? `${n(s.cards)} spremljeno` : 'Barkod za blagajnu na mobitelu'} />
         <Item to="/potrosnja" title="Potrošnja" about="Kupnje i mjesečni plan" />
         <Item to="/kretanje-cijena" title="Kretanje cijena" about="Što poskupljuje, a što pojeftinjuje" />
+        <Item to="/inflacija" title="Cijene kroz godine" about="Od svibnja 2025., obala i unutrašnjost, turistička sezona" />
         <Item to="/razlike" title="Razlike unutar lanca" about="Isti lanac, a druga cijena u drugoj trgovini" />
         <Item to="/letci" title="Letci i gorivo" about="Aktualni letci lanaca i cijene goriva" />
       </ul>

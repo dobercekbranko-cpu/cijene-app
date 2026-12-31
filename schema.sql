@@ -334,6 +334,12 @@ CREATE TABLE IF NOT EXISTS leaflets (
   valid_from date, valid_to date NOT NULL, frame_url text, pictures text[], cover text,
   PRIMARY KEY (chain_code, url)
 );
+-- Special offers that start in the next days (leaflets.py), from chains that publish them as text.
+CREATE TABLE IF NOT EXISTS coming_offers (
+  chain_code text NOT NULL REFERENCES chains(code), code text NOT NULL, ean text, name text NOT NULL, size text,
+  price numeric(10,2) NOT NULL, valid_from date NOT NULL, valid_to date NOT NULL,
+  product_id int REFERENCES products(id) ON DELETE SET NULL, now_price numeric(10,2), PRIMARY KEY (chain_code, code, valid_from)
+);
 -- Where each chain has its leaflets, and how the last reading went: ok / none / refused / error.
 CREATE TABLE IF NOT EXISTS leaflet_pages (
   chain_code text PRIMARY KEY REFERENCES chains(code), page text NOT NULL, state text NOT NULL, checked date NOT NULL

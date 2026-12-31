@@ -7,6 +7,7 @@ import { parseAmount } from '../lib/spending'
 import { AlertSwitch } from '../components/PriceAlerts'
 import { ErrorNote, PageTitle, Spinner } from '../components/bits'
 import { ProductRow } from '../components/ProductRow'
+import { ComingSoon } from '../components/ComingSoon'
 import { useAddToBasket } from '../components/AddToBasket'
 import type { ProductAtBest } from '../api'
 import type { Followed } from '../storage/profileStore'
@@ -58,6 +59,7 @@ export default function FollowedPage() {
       ) : (
         <>
           <p className="text-ink-soft">Najbolje cijene u blizini, uspoređene s danom kad ste počeli pratiti. Najveće pojeftinjenje je prvo.</p>
+          <ComingSoon keys={followed.map((f) => f.key)} />
           {state.status === 'error' && <ErrorNote message={state.message} />}
           {state.status === 'loading' && <Spinner label="Provjeravam cijene…" />}
           {state.status === 'done' && (

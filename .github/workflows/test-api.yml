@@ -80,12 +80,29 @@ jobs:
           python price_trend.py run
           python chain_spread.py run
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO price_index VALUES
+            ('2025-05-16', 'gap', 'all', '', 0.001), ('2025-06-01', 'all', 'all', '', 0.01), ('2025-06-16', 'all', 'all', '', 0.02),
+            ('2025-06-16', 'coast', 'chain', 'konzum', 0.02), ('2025-06-16', 'gap', 'all', '', 0.03);
           INSERT INTO leaflet_pages VALUES ('konzum', 'https://example.com/', 'ok', current_date), ('spar', 'https://example.com/', 'refused', current_date);
           INSERT INTO leaflets VALUES
             ('konzum', 'https://example.com/a', 'Vrijedi', current_date - 2, current_date + 3, 'https://example.com/v', NULL, NULL),
             ('konzum', 'https://example.com/b', 'Uskoro', current_date + 4, current_date + 9, NULL, '{https://example.com/1.jpg,https://example.com/2.jpg}', NULL),
             ('konzum', 'https://example.com/c', 'Prošlo', current_date - 9, current_date - 2, NULL, NULL, NULL);
           SQL
+          python - <<'PY'
+          # Coming offers are matched by the chain's own code, zeros in front or not.
+          import datetime as dt, os, psycopg, leaflets
+          today = dt.date.today()
+          with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
+              cur.execute("""SELECT ci.item_code, g.price FROM chain_items ci JOIN group_prices g ON g.item_id = ci.id
+                             WHERE ci.chain_code = 'kaufland' AND ci.product_id IS NOT NULL AND g.price > 1 LIMIT 1""")
+              code, price = cur.fetchone()
+              cur.execute("SELECT item_code, ean, name FROM chain_items WHERE chain_code = 'kaufland' ORDER BY id LIMIT 5")
+              print(*cur.fetchall(), sep="\n")
+              day = lambda n: today + dt.timedelta(days=n)
+              row = lambda code, name, a: (code, None, name, "1 kg", 0.5, day(a), day(a + 6))
+              leaflets.write_coming(cur, {"kaufland": [row("00" + code.lstrip("0"), "Poznato", 2), row("x9", "Nepoznato", 3), row("x8", "Danas", 0)]}, today)
+          PY
           python match_products.py stats
 
       - name: A few product photos (Open Food Facts; optional, a failure does not stop the test)

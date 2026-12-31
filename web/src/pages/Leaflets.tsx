@@ -22,6 +22,9 @@ export default function LeafletsPage() {
       <div>
         <PageTitle>Letci i gorivo</PageTitle>
         <p className="mt-2 text-ink-soft">Cijeli letci, onako kako ih je lanac objavio na svojoj stranici.</p>
+        <Link to="/uskoro" className="mt-1 inline-flex min-h-11 items-center font-semibold text-sea underline underline-offset-4">
+          Akcije koje dolaze, kao popis
+        </Link>
       </div>
       {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Učitavam letke…" />}

@@ -18,6 +18,7 @@ import type {
   StorePrice,
   TrendsResponse,
   LeafletsResponse,
+  PriceIndexResponse,
   UnitPer,
 } from '../types'
 import { buildStoreBasket, money, rankStoreBaskets, MAX_BASKET_ITEMS, type StoreChoice } from '../../lib/basket'
@@ -225,6 +226,25 @@ function wait<T>(value: () => T, signal?: AbortSignal, ms = 220): Promise<T> {
 }
 
 /** Made-up trend for the sample screens. */
+/** Invented: a slow rise, and a coast that is dearer in summer. */
+function sampleIndex(): PriceIndexResponse {
+  const days: string[] = ['2025-05-16']
+  for (let y = 2025, m = 6; y < 2027; m === 12 ? ((m = 1), y++) : m++) for (const d of ['01', '16']) days.push(`${y}-${String(m).padStart(2, '0')}-${d}`)
+  const summer = days.map((d) => ({ '06': 0.01, '07': 0.03, '08': 0.035, '09': 0.015 })[d.slice(5, 7)] ?? 0.003)
+  const rise = days.map((_, i) => i * 0.0012)
+  const line = (k: number, s: number) => rise.map((x, i) => Math.round((x * k + (summer[i] - summer[0]) * s) * 1e5) / 1e5)
+  const one = (region: PriceIndexResponse['series'][0]['region'], kind: 'all' | 'department' | 'chain', name: string, values: number[]) => ({ region, kind, name, chain_name: kind === 'chain' ? chainName(name) : null, values })
+  const series = (['all', 'coast', 'inland'] as const).flatMap((r) => {
+    const s = { all: 0.4, coast: 1, inland: 0 }[r]
+    return [
+      one(r, 'all', '', line(1, s)),
+      ...['Mliječno i jaja', 'Meso i riba', 'Voće i povrće', 'Pića'].map((d, i) => one(r, 'department', d, line(1.6 - i * 0.7, s))),
+      ...['konzum', 'spar', 'lidl'].map((c, i) => one(r, 'chain', c, line(1.3 - i * 0.4, i === 2 ? 0 : s))),
+    ]
+  })
+  return { days, series: [...series, one('gap', 'all', '', summer), one('gap', 'chain', 'konzum', summer), one('gap', 'chain', 'lidl', summer.map(() => 0))] }
+}
+
 /** Drawn pages: no chain's leaflet is in the sample data. */
 function sampleLeaflets(): LeafletsResponse {
   const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
@@ -524,6 +544,19 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
       ),
 
     history: (key, days, signal) => wait(() => ({ series: historySeries(mustFind(key), days), approximate: true }), signal, ms),
+
+    priceIndex: (signal) => wait(sampleIndex, signal, ms),
+
+    comingOffers: (signal) =>
+      wait(
+        () => {
+          const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
+          const one = (id: number | null, name: string, price: number, now_price: number | null) => ({ key: id ? `p:${id}` : null, chain: 'kaufland', chain_name: 'Kaufland', name, size: '1 l', price, now_price, valid_from: day(3), valid_to: day(9), food: true })
+          return { offers: [one(101, 'Dukat trajno mlijeko 2,8% m.m.', 0.89, 1.29), one(107, 'Primjer iz košarice', 1.09, 1.49), one(null, 'Primjer bez proizvoda', 2.49, null)] }
+        },
+        signal,
+        ms,
+      ),
 
     travel: (req, signal) =>
       wait(

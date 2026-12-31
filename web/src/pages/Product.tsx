@@ -11,6 +11,7 @@ import { GroupedStores } from '../components/StoreGroups'
 import { groupStores, type StoreGroup } from '../lib/groupStores'
 import { ClosestButton, ClosestShopDialog, type ChainChoice } from '../components/ClosestShop'
 import { FollowButton } from '../components/FollowButton'
+import { ComingSoon } from '../components/ComingSoon'
 import { PackList, betterPack, perPiece } from '../components/PackList'
 import { MatchSwitch } from '../components/MatchSwitch'
 import { useAddToBasket } from '../components/AddToBasket'
@@ -84,6 +85,8 @@ function Loaded({ data }: { data: ProductPricesResponse }) {
           </div>
         )}
       </div>
+
+      <ComingSoon keys={[product.key]} />
 
       {prices.length > 0 && (
         <section aria-labelledby="all-h">

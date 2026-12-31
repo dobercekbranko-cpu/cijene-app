@@ -30,7 +30,7 @@ afterEach(() => {
 it('compares the basket in the whole country only when asked', async () => {
   const asked = vi.spyOn(api, 'basketCountry')
   const user = open('/popis/' + encodeList(['p:101', 'p:107'].map((key) => normalizeListItem({ key, name: key, qty: 1 }))))
-  await user.click(await screen.findByRole('button', { name: /mo[jJ]u košaricu/ }, slow))
+  await user.click(await screen.findByRole('button', { name: /^(Stavi|Zamijeni).*košaricu/ }, slow))
   const button = await screen.findByRole('button', { name: 'Usporedi u cijeloj Hrvatskoj' }, slow)
   expect(asked).not.toHaveBeenCalled()
   await user.click(button)
@@ -73,4 +73,26 @@ it('shows a viewer of the chain in a closed-off frame', async () => {
   cleanup()
   open('/letci/ktc/7')
   expect(await screen.findByText('Taj letak više ne vrijedi.', undefined, slow)).toBeTruthy()
+})
+
+it('shows food prices of any period, in every region, and the summer on the coast', async () => {
+  const user = open('/inflacija')
+  const part = (await screen.findByRole('heading', { name: 'Koliko je poskupjelo' }, slow)).closest('section')!
+  expect(words(part)).toMatch(/Hrana i piće u cijeloj Hrvatskoj u prosjeku su poskupjeli \d+,\d % od 16\. svibnja 2025\./)
+  await user.click(within(part).getByRole('radio', { name: '2026.' }))
+  expect(words(part)).toMatch(/od 1\. siječnja 2026\. do 16\. prosinca 2026\./)
+  await user.click(within(part).getByRole('radio', { name: 'Obala' }))
+  await user.selectOptions(within(part).getByRole('combobox', { name: 'Do' }), '1. kolovoza 2026.')
+  expect(words(part)).toMatch(/Hrana i piće na obali .* do 1\. kolovoza 2026\./)
+  const sea = screen.getByRole('heading', { name: 'Obala i turistička sezona' }).closest('section')!
+  expect(words(sea)).toMatch(/Ljeto 2025\.Srpanj i kolovoz: \+3,3 %, ostatak godine: \+0,3 %/)
+})
+
+it('says which basket products will be cheaper in a few days, and lists all coming offers', async () => {
+  const user = open('/popis/' + encodeList(['p:101', 'p:130'].map((key) => normalizeListItem({ key, name: key, qty: 1 }))))
+  await user.click(await screen.findByRole('button', { name: /^(Stavi|Zamijeni).*košaricu/ }, slow))
+  const soon = (await screen.findByRole('heading', { name: 'Uskoro jeftinije' }, slow)).closest('section')!
+  expect(words(soon)).toMatch(/Dukat trajno mlijeko.*Kaufland, od .* do .*0,89 €sada 1,29 €/)
+  await user.click(within(soon).getByRole('link', { name: 'Sve akcije koje dolaze' }))
+  expect(await screen.findByText(/Primjer bez proizvoda/, undefined, slow)).toBeTruthy()
 })

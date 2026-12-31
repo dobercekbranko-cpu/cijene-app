@@ -77,6 +77,10 @@ export default function OffersPage() {
         </label>
       </div>
 
+      <Link to="/uskoro" className="-my-1 inline-flex min-h-11 items-center self-start font-semibold text-sea underline underline-offset-4">
+        Akcije koje tek dolaze
+      </Link>
+
       {state.status === 'error' && <ErrorNote message={state.message} onRetry={() => setTries((n) => n + 1)} />}
       {(state.status === 'loading' || state.status === 'idle') && <Spinner label="Tražim akcije…" />}
       {state.status === 'done' && (

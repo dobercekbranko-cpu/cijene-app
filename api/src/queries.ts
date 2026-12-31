@@ -1316,3 +1316,49 @@ export async function leaflets(sql: Sql) {
   }
   return { chains: [...chains.values()] };
 }
+
+/** categories.id below this: food and drink (catalog.py). */
+const FOOD_BELOW = 100;
+
+/** Special offers that start in the next days, soonest first. key = null: we do not know the product. */
+export async function comingOffers(sql: Sql) {
+  const rows = await sql`
+    SELECT o.chain_code AS chain, c.name AS chain_name, o.name, o.size, o.price::float8 AS price, o.now_price::float8 AS now_price,
+           o.valid_from::text AS valid_from, o.valid_to::text AS valid_to, o.product_id, coalesce(p.cat < ${FOOD_BELOW}, false) AS food
+    FROM coming_offers o JOIN chains c ON c.code = o.chain_code LEFT JOIN products p ON p.id = o.product_id
+    WHERE o.valid_from > (now() AT TIME ZONE 'Europe/Zagreb')::date
+    ORDER BY o.valid_from, (o.product_id IS NULL), o.price / nullif(o.now_price, 0) NULLS LAST, o.name`;
+  return { offers: rows.map(({ product_id, ...o }: any) => ({ key: product_id ? `p:${product_id}` : null, ...o })) };
+}
+
+/**
+ * Food prices since May 2025 on two days a month (price_index.py). values are logarithms added up
+ * since the first day, so the change between any two days i < j is exp(values[j] - values[i]) - 1;
+ * null before a chain's first day. For region "gap": how much dearer the coast is that day (ln).
+ */
+export async function priceIndex(sql: Sql) {
+  const rows = await sql`
+    SELECT x.day::text AS day, x.region, x.kind, x.name, c.name AS chain_name, x.change
+    FROM price_index x LEFT JOIN chains c ON x.kind = 'chain' AND c.code = x.name ORDER BY x.day`;
+  const days = [...new Set((rows as any[]).map((r) => r.day as string))];
+  const at = new Map(days.map((d, i) => [d, i]));
+  const series = new Map<string, { region: string; kind: string; name: string; chain_name: string | null; values: (number | null)[] }>();
+  for (const r of rows as any[]) {
+    const id = `${r.region}|${r.kind}|${r.name}`;
+    let s = series.get(id);
+    if (!s) series.set(id, (s = { region: r.region, kind: r.kind, name: r.name, chain_name: r.chain_name, values: Array(days.length).fill(null) }));
+    s.values[at.get(r.day)!] = r.change;
+  }
+  const round = (x: number) => Math.round(x * 1e5) / 1e5;
+  for (const s of series.values()) {
+    if (s.region === "gap") {
+      s.values = s.values.map((x) => (x === null ? null : round(x)));
+      continue;
+    }
+    // A change is against the day before, so the first known price is one day earlier.
+    const first = s.values.findIndex((x) => x !== null);
+    let sum = 0;
+    s.values = s.values.map((x, i) => (i < first - 1 ? null : i < first ? 0 : round((sum += x ?? 0))));
+  }
+  return { days, series: [...series.values()] };
+}

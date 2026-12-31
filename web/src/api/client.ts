@@ -10,6 +10,8 @@ import type {
   LeafletsResponse,
   CountryBasketResponse,
   TravelResponse,
+  ComingOffersResponse,
+  PriceIndexResponse,
   ChainDifferencesResponse,
   MetaResponse,
   NearQuery,
@@ -185,6 +187,8 @@ export function createHttpApi(baseUrl: string, fetchFn: FetchFn = (...a) => fetc
     basketCountry: (req, signal) => request<CountryBasketResponse>('/basket/country', { method: 'POST', body: JSON.stringify(req), signal }),
     chainDifferences: (chain, signal) => request<ChainDifferencesResponse>('/chain-differences', { query: chain ? { chain } : undefined, signal }),
     travel: (req, signal) => request<TravelResponse>('/travel', { method: 'POST', body: JSON.stringify(req), signal }),
+    priceIndex: (signal) => request<PriceIndexResponse>('/price-index', { signal }),
+    comingOffers: (signal) => request<ComingOffersResponse>('/coming-offers', { signal }),
     leaflets: (signal) => request<LeafletsResponse>('/leaflets', { signal }),
     trends: (days, signal) => request<TrendsResponse>('/trends', { query: { days: String(days) }, signal }),
   }
