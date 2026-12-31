@@ -1,0 +1,40 @@
+# Food prices since the first published lists (price_index.py). "try" reads single days and only
+# prints; "run" reads every sample day that is missing in the live database (once, about an hour;
+# after that the daily import adds a day twice a month).
+name: Price index
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days to try, separated by spaces (empty = store all missing days)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-import
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Try some days
+        if: ${{ inputs.days != '' }}
+        run: python -u price_index.py try $DAYS
+        env:
+          DAYS: ${{ inputs.days }}
+      - name: Store the missing days
+        if: ${{ inputs.days == '' }}
+        run: |
+          python import_cijene.py init
+          python -u price_index.py run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

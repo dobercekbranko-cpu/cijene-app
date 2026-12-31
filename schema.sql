@@ -311,6 +311,12 @@ CREATE TABLE IF NOT EXISTS price_movers (
   product_id int PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
   change float8 NOT NULL, old_price numeric(10,2) NOT NULL, new_price numeric(10,2) NOT NULL, chains int NOT NULL
 );
+-- Food prices since May 2025, two days a month (price_index.py): the change (ln) since the sample day
+-- before. region: all / coast / inland, or gap = how much dearer the coast is than inland that day.
+CREATE TABLE IF NOT EXISTS price_index (
+  day date NOT NULL, region text NOT NULL, kind text NOT NULL, name text NOT NULL, change float8 NOT NULL,
+  PRIMARY KEY (region, kind, name, day)
+);
 -- How much one chain's regular prices differ between its shops (chain_spread.py), and where the most.
 CREATE TABLE IF NOT EXISTS chain_spread (
   chain_code text PRIMARY KEY REFERENCES chains(code), shops int NOT NULL, products int NOT NULL, differ int NOT NULL, day date

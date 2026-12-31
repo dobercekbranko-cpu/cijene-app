@@ -138,6 +138,12 @@ jobs:
           python -u price_trend.py run
           python -u chain_spread.py run
 
+      - name: Food prices since May 2025 (one more day twice a month)
+        if: ${{ !cancelled() && !inputs.clean_only && !inputs.match_only && !(inputs.shops_only && inputs.shops_only != 'no') }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: python -u price_index.py run --max-minutes 8
+
       - name: The chains' current leaflets
         # Addresses only, from the chains' own pages; one page at a time. Never fails the job.
         if: ${{ !cancelled() && !inputs.clean_only && !(inputs.shops_only && inputs.shops_only != 'no') }}

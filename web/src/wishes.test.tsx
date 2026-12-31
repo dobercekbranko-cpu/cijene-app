@@ -6,6 +6,8 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import { api } from './api'
+import { encodeList } from './lib/share'
+import { normalizeListItem } from './lib/basket'
 
 const slow = { timeout: 4000 }
 const words = (e: Element) => e.textContent!.replace(/\u00a0/g, ' ')
@@ -27,7 +29,8 @@ afterEach(() => {
 
 it('compares the basket in the whole country only when asked', async () => {
   const asked = vi.spyOn(api, 'basketCountry')
-  const user = open('/kosarica')
+  const user = open('/popis/' + encodeList(['p:101', 'p:107'].map((key) => normalizeListItem({ key, name: key, qty: 1 }))))
+  await user.click(await screen.findByRole('button', { name: /mo[jJ]u košaricu/ }, slow))
   const button = await screen.findByRole('button', { name: 'Usporedi u cijeloj Hrvatskoj' }, slow)
   expect(asked).not.toHaveBeenCalled()
   await user.click(button)
