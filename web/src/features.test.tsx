@@ -88,7 +88,8 @@ describe('own things', () => {
     await user.click(b)
     expect(screen.getByRole('button', { name: 'Cijena se prati' }).getAttribute('aria-pressed')).toBe('true')
     window.location.hash = '#/pracenje'
-    expect(await screen.findByRole('link', { name: /Dukat trajno mlijeko/ }, slow)).toBeTruthy()
+    // In the list, and among the coming offers.
+    expect((await screen.findAllByRole('link', { name: /Dukat trajno mlijeko/ }, slow)).length).toBe(2)
     await user.click(screen.getByRole('button', { name: /Prestani pratiti/ }))
     expect(await screen.findByText('Još ništa ne pratite')).toBeTruthy()
   })
