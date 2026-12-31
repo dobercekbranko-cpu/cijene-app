@@ -420,7 +420,9 @@ def stridon(today):
     base, t = page("https://stridon.hr/hr/")
     for m in re.finditer(r'<p>([^<]*vrijedi od[^<]*)</p> <a href="([^"]+)"', t):
         link, days = absolute("https://stridon.hr/", m[2]), dates(m[1], today)
-        found = re.findall(r"thumb\.php\?src=(https://stridon\.hr/upload_data/site_photos/[^&\"]+)", page(link)[1]) if days and days[1] >= today else []
+        # Without the slider at the top, which holds advertisements for the chain itself on every page.
+        inner = re.sub(r'<ul class="bxslider">.*?</ul>', "", page(link)[1], flags=re.S) if days and days[1] >= today else ""
+        found = re.findall(r"thumb\.php\?src=(https://stridon\.hr/upload_data/site_photos/[^&\"]+)", inner)
         yield dict(title=title(m[1]), days=days, url=link, pictures=list(dict.fromkeys(found)))
 
 

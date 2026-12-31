@@ -3,8 +3,10 @@ import datetime as dt
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import leaflets  # noqa: E402
 from leaflets import dates, month_of, title  # noqa: E402
 
 TODAY = dt.date(2026, 12, 30)
@@ -37,6 +39,15 @@ class Reading(unittest.TestCase):
         self.assertEqual(month_of("/katalog/katalog-bure-veljaca-2028"), D(2028, 2, 29))
         self.assertEqual(month_of("/x/2026-13"), None)
         self.assertEqual(month_of("/katalog/letak"), None)
+
+    def test_no_banners(self):
+        """Stridon shows the same advertisements above every leaflet: they are no pages of it."""
+        img = lambda n: f'<img src="https://stridon.hr/lib/plugins/thumb.php?src=https://stridon.hr/upload_data/site_photos/{n}.jpg&w=9" />'  # noqa: E731
+        home = '<p>Tjedna akcija vrijedi od 28. prosinca 2026. do 2. sije\u010dnja 2027.</p> <a href="hr/katalog/1"'
+        inner = f'<ul class="bxslider"> <li> {img("banner")} </li> </ul> <div>{img("str1")} {img("str2")} {img("str1")}</div>'
+        with mock.patch("leaflets.page", lambda url: (url, home if url.endswith("/hr/") else inner)):
+            found = list(leaflets.stridon(TODAY))
+        self.assertEqual([[p.split("/")[-1] for p in x["pictures"]] for x in found], [["str1.jpg", "str2.jpg"]])
 
     def test_titles(self):
         self.assertEqual(title("KATALOG 52 - A4x32 - 27.12.-31.12.2026"), "Katalog 52")
