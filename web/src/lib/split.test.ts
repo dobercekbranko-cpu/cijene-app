@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Store, StoreBasket } from '../api/types'
-import { bestSplit, fullestPair } from './split'
+import { bestSplit, fullestPair, realTrip } from './split'
 
 const YOU = { lat: 45.81, lon: 15.98 }
 const store = (id: number, dLat: number, precision: Store['location_precision'] = 'address'): Store => ({
@@ -14,6 +14,15 @@ const basket = (s: Store, all: string[], prices: Record<string, number>): StoreB
   return { store: s, lines, missing, complete: !missing.length, total: lines.reduce((t, l) => t + l.line_total, 0) }
 }
 const ITEMS = ['kruh', 'mlijeko', 'kava']
+
+it('compares the real way through two stores with the way to one', () => {
+  const m = (rows: (number | null)[][]) => ({ mode: 'car' as const, minutes: rows, km: rows })
+  // you, A, B, and the store with everything
+  expect(realTrip(m([[0, 5, 9, 6], [5, 0, 3, 1], [8, 4, 0, 1], [6, 1, 1, 0]]))).toEqual({ minutes: 16, extraMinutes: 14, extraKm: 4 })
+  // without such a store: more than to the nearer of the two
+  expect(realTrip(m([[0, 5, 9], [5, 0, 3], [8, 4, 0]]))).toMatchObject({ minutes: 16, extraMinutes: 16 })
+  expect(realTrip(m([[0, 5, null], [5, 0, null], [8, 4, 0]]))).toBeNull()
+})
 
 describe('splitting a basket between two stores', () => {
   const a = basket(store(1, 0.005), ITEMS, { kruh: 1, mlijeko: 1, kava: 10 }) // 12

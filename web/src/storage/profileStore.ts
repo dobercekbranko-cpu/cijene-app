@@ -38,6 +38,8 @@ export interface ProfileSettings {
   timeValue?: number
   /** The least saving, in percent, for which a second store is suggested. */
   splitPercent?: number
+  /** How the person goes shopping; by car unless they say otherwise. */
+  travelMode?: 'car' | 'bike' | 'foot'
   /** What to compare: every nearby shop, only the person's chains, or only their shops. */
   compare?: 'all' | 'chains' | 'stores'
   myChains?: string[]
@@ -319,6 +321,7 @@ export function readBackup(text: string): Backup {
     radiusKm: clampRadius(isNum(s.radiusKm, 0, 1000) ? s.radiusKm : RADIUS_DEFAULT_KM),
     localDataNoticeSeenAt: isDay(s.localDataNoticeSeenAt) ? s.localDataNoticeSeenAt : null,
     timeValue: isNum(s.timeValue, 0, 10_000) ? s.timeValue : undefined,
+    travelMode: s.travelMode === 'car' || s.travelMode === 'bike' || s.travelMode === 'foot' ? s.travelMode : undefined,
     splitPercent: isNum(s.splitPercent, 0, 100) ? s.splitPercent : undefined,
     budget: isNum(s.budget, 0, 1_000_000) ? s.budget : undefined,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto',

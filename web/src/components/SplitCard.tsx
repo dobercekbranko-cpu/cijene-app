@@ -1,8 +1,10 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useApp, useNear } from '../state/AppState'
-import { bestSplit, DEFAULT_SAVING_PERCENT, fullestPair, SAVING_PERCENTS, TIME_VALUES, type SplitPart } from '../lib/split'
+import { bestSplit, DEFAULT_SAVING_PERCENT, fullestPair, realTrip, SAVING_PERCENTS, TIME_VALUES, TRAVEL, type SplitPart, type SplitPlan } from '../lib/split'
 import { formatEur, formatKm, formatPercent, plural } from '../lib/format'
-import type { StoreBasket } from '../api'
+import type { Store, StoreBasket, TravelMode, TravelResponse } from '../api'
+import { useAsync } from '../lib/useAsync'
+import { Segments } from './RangeChoice'
 import { ChainName, Price } from './bits'
 
 /** "Buy it in two stores": what that saves, and what it costs in distance and time. */
@@ -13,7 +15,9 @@ export function SplitCard({ baskets, names }: { baskets: StoreBasket[]; names: M
   const rate = data?.settings.timeValue ?? 0
   if (!near) return null
   const percent = data?.settings.splitPercent ?? DEFAULT_SAVING_PERCENT
-  const plan = bestSplit(baskets, near, rate, percent)
+  const mode = data?.settings.travelMode ?? 'car'
+  const single = baskets.find((b) => b.complete)?.store ?? null
+  const plan = bestSplit(baskets, near, rate, percent, mode)
   // Not worth it by the person's own rules, but there is something to save: keep the choices visible.
   const free = plan ?? bestSplit(baskets, near)
   const share = (p: NonNullable<typeof plan>) => (p.saving === null ? 0 : (p.saving / (p.total + p.saving)) * 100)
@@ -41,6 +45,7 @@ export function SplitCard({ baskets, names }: { baskets: StoreBasket[]; names: M
               <> Kad odbijemo vaše vrijeme, ostaje oko {formatEur(plan.saving - plan.timeCost)}.</>
             )}
           </p>
+          <RealTime key={`${mode} ${plan.parts.map((p) => p.store.id).join()} ${single?.id}`} plan={plan} single={single} mode={mode} rate={rate} />
           <Parts parts={plan.parts} names={names} />
         </>
       ) : (
@@ -50,6 +55,7 @@ export function SplitCard({ baskets, names }: { baskets: StoreBasket[]; names: M
             : 'Ne isplati se: put u drugu trgovinu stoji vas više vremena nego što biste uštedjeli.'}
         </p>
       )}
+      <Segments legend="Kako idete u kupnju" options={MODES} value={mode} onChange={(travelMode) => setSettings({ travelMode })} />
       <label htmlFor={`${id}-p`} className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-3 text-sm font-semibold">
         Predloži drugu trgovinu kad uštedim
         <select
@@ -81,6 +87,52 @@ export function SplitCard({ baskets, names }: { baskets: StoreBasket[]; names: M
         </select>
       </label>
     </section>
+  )
+}
+
+const MODES = (Object.keys(TRAVEL) as TravelMode[]).map((value) => ({ value, label: TRAVEL[value].label }))
+
+/** The real way by streets, on request: the places go to a free map server, so only when asked. */
+function RealTime({ plan, single, mode, rate }: { plan: SplitPlan; single: Store | null; mode: TravelMode; rate: number }) {
+  const { api } = useApp()
+  const near = useNear()
+  const [asked, setAsked] = useState(false)
+  const real = single && single.location_precision !== 'town' ? single : null
+  const state = useAsync<TravelResponse>(
+    asked && near ? (s) => api.travel({ mode, from: { lat: near.lat, lon: near.lon }, to: [...plan.parts.map((p) => p.store), ...(real ? [real] : [])].map(({ lat, lon }) => ({ lat, lon })) }, s) : null,
+    [asked],
+  )
+  if (!asked)
+    return (
+      <button type="button" onClick={() => setAsked(true)} className="mt-1 min-h-11 font-semibold text-sea underline underline-offset-4">
+        Izračunaj stvarno vrijeme puta
+      </button>
+    )
+  if (state.status === 'error')
+    return (
+      <p role="alert" className="mt-2 text-miss">
+        {state.message}
+      </p>
+    )
+  if (state.status !== 'done') return <p className="mt-2 text-ink-soft">Računam put…</p>
+  const trip = realTrip(state.value)
+  if (!trip) return <p className="mt-2 text-ink-soft">Za ove trgovine nismo našli put.</p>
+  const left = plan.saving === null ? null : plan.saving - (trip.extraMinutes / 60) * rate
+  return (
+    <p role="status" className="mt-2">
+      <strong>Cestom:</strong> {formatKm(trip.extraKm)} i {trip.extraMinutes} {plural(trip.extraMinutes, 'minuta', 'minute', 'minuta')} više, bez gužve u prometu.
+      {rate > 0 && left !== null && <> {left > 0 ? `Kad odbijemo vaše vrijeme, ostaje oko ${formatEur(left)}.` : 'S vašom vrijednošću vremena to se ne isplati.'}</>}
+      <span className="block text-sm text-ink-soft">
+        Put:{' '}
+        <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer" className="underline">
+          OSRM, FOSSGIS
+        </a>
+        , podaci{' '}
+        <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer" className="underline">
+          OpenStreetMap
+        </a>
+      </span>
+    </p>
   )
 }
 

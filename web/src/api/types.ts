@@ -332,6 +332,23 @@ export interface CountryBasketResponse {
   chains: { store: Store; total: number; found: number; same_total: number }[]
 }
 
+export type TravelMode = 'car' | 'bike' | 'foot'
+export interface LatLon {
+  lat: number
+  lon: number
+}
+export interface TravelRequest {
+  mode: TravelMode
+  from: LatLon
+  to: LatLon[]
+}
+/** Between all places, `from` first: minutes[a][b] is the way from a to b; null = no way found. */
+export interface TravelResponse {
+  mode: TravelMode
+  minutes: (number | null)[][]
+  km: (number | null)[][]
+}
+
 /** One product with different regular prices in the shops of one chain. */
 export interface ChainDifference {
   key: ProductKey
@@ -411,6 +428,7 @@ export interface CijeneApi {
   places(q: string, signal?: AbortSignal): Promise<PlacesResponse>
   trends(days: HistoryDays, signal?: AbortSignal): Promise<TrendsResponse>
   leaflets(signal?: AbortSignal): Promise<LeafletsResponse>
+  travel(req: TravelRequest, signal?: AbortSignal): Promise<TravelResponse>
   basketCountry(req: BasketRequest, signal?: AbortSignal): Promise<CountryBasketResponse>
   chainDifferences(chain: string | null, signal?: AbortSignal): Promise<ChainDifferencesResponse>
 }

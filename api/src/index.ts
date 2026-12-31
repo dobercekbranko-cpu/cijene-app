@@ -5,6 +5,7 @@ import { connect, type Env, type Sql } from "./db";
 import * as q from "./queries";
 import * as v from "./validate";
 import { ApiError } from "./validate";
+import { travel, travelRequest } from "./travel";
 
 type App = { Bindings: Env; Variables: { db: () => Sql } };
 
@@ -169,22 +170,27 @@ app.get("/api/v1/leaflets", async (c) => ok(c, await q.leaflets(db(c)), 3600));
 
 const MAX_BODY_BYTES = 32 * 1024;
 
-async function basketRequest(c: Context<App>) {
+async function jsonBody(c: Context<App>): Promise<unknown> {
   const text = await c.req.text();
   if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "body_too_large", "Zahtjev je prevelik.");
-  let body: unknown;
+  c.header("Cache-Control", "no-store");
   try {
-    body = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     throw new ApiError(400, "invalid_json", "Tijelo zahtjeva mora biti ispravan JSON.");
   }
-  c.header("Cache-Control", "no-store");
-  return v.basket(body);
 }
+const basketRequest = async (c: Context<App>) => v.basket(await jsonBody(c));
 
 app.post("/api/v1/basket", async (c) => {
   const req = await basketRequest(c);
   return c.json(await q.basket(db(c), req.items, req.place, req.maxStores));
+});
+
+// Real travel times between the person and a few shops (needs no database).
+app.post("/api/v1/travel", async (c) => {
+  const { mode, points } = travelRequest(await jsonBody(c));
+  return c.json(await travel(mode, points));
 });
 
 // The same basket in every shop of the country: the best shop of each chain.

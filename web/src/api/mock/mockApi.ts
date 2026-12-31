@@ -525,6 +525,17 @@ export function createMockApi(opts: { delayMs?: number } = {}): CijeneApi {
 
     history: (key, days, signal) => wait(() => ({ series: historySeries(mustFind(key), days), approximate: true }), signal, ms),
 
+    travel: (req, signal) =>
+      wait(
+        () => {
+          const at = [req.from, ...req.to]
+          const km = at.map((a) => at.map((b) => Math.round(distanceKm(a.lat, a.lon, b.lat, b.lon) * 130) / 100))
+          return { mode: req.mode, km, minutes: km.map((row) => row.map((x) => Math.round(x * { car: 2, bike: 4, foot: 12 }[req.mode] * 10) / 10)) }
+        },
+        signal,
+        ms,
+      ),
+
     basketCountry: (req, signal) =>
       mock.basket({ ...req, radius_km: 1000, max_stores: 1000, chains: undefined, stores: undefined }, signal).then(({ stores }) => {
         const chains = new Map<string, { store: Store; total: number; found: number; same_total: number }>()

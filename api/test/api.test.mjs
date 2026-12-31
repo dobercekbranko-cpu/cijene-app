@@ -437,6 +437,19 @@ test("differences inside a chain", async () => {
   assertError(await call("/chain-differences?chain=a%27b"), 400, "invalid_parameter");
 });
 
+test("travel times: real ones from the free server, or a clear answer that it is busy", async () => {
+  const to = [{ lat: 45.8131, lon: 15.9772 }, { lat: 45.7785, lon: 15.9959 }];
+  const r = await timed("POST /travel", "/travel", json({ mode: "bike", from: ZAGREB, to }));
+  log(JSON.stringify(r.body));
+  if (r.res.status === 200) {
+    assert.equal(r.body.minutes.length, 3);
+    assert.ok(r.body.minutes[0][0] === 0 && r.body.minutes[0][2] > 1 && r.body.km[0][2] > 0.5, JSON.stringify(r.body));
+  } else assertError(r, 503, "travel_unavailable");
+  assertError(await call("/travel", json({ mode: "plane", from: ZAGREB, to })), 400, "invalid_parameter");
+  assertError(await call("/travel", json({ from: ZAGREB, to: [] })), 400, "invalid_parameter");
+  assertError(await call("/travel", json({ from: { lat: "1", lon: 2 }, to })), 400, "invalid_parameter");
+});
+
 test("basket: errors", async () => {
   assertError(await call("/basket", { method: "POST", body: "{nije json" }), 400, "invalid_json");
   assertError(await call("/basket", json({ items: [], ...ZAGREB })), 400, "empty_basket");
