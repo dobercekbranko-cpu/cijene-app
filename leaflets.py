@@ -520,6 +520,19 @@ MATCH_COMING = """
     WHERE i.chain_code = o.chain_code AND i.code = o.code"""
 
 
+# Goods sold by weight: the price list has the price of a kilogram, the offer that of "100 g". And a
+# price over three times the offer is surely that of another amount: then only the offer is shown.
+SAME_AMOUNT = """
+    UPDATE coming_offers o SET now_price = CASE WHEN x.price <= 3 * o.price THEN x.price END
+    FROM (SELECT o.chain_code, o.code, o.valid_from,
+                 round(o.now_price * CASE WHEN p.sold_by_weight AND s.m IS NOT NULL
+                       THEN replace(s.m[1], ',', '.')::numeric / CASE s.m[2] WHEN 'g' THEN 1000 ELSE 1 END ELSE 1 END, 2) AS price
+          FROM coming_offers o JOIN products p ON p.id = o.product_id
+          CROSS JOIN LATERAL (SELECT regexp_match(lower(o.size), '^(\\d+(?:[.,]\\d+)?) ?(g|kg)$') AS m) s
+          WHERE o.chain_code = %s AND o.now_price IS NOT NULL) x
+    WHERE (o.chain_code, o.code, o.valid_from) = (x.chain_code, x.code, x.valid_from)"""
+
+
 def write_coming(cur, found, today):
     cur.execute("DELETE FROM coming_offers WHERE valid_from <= %s", (today,))
     for chain, offers in found.items():
@@ -527,6 +540,7 @@ def write_coming(cur, found, today):
         cur.executemany("""INSERT INTO coming_offers (chain_code, code, ean, name, size, price, valid_from, valid_to)
                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""", [(chain, *o) for o in offers])
         cur.execute(MATCH_COMING, (chain,))
+        cur.execute(SAME_AMOUNT, (chain,))
         cur.execute("""SELECT count(*), count(product_id), count(*) FILTER (WHERE price < now_price) FROM coming_offers
                        WHERE chain_code = %s""", (chain,))
         print("%d coming offers of " % (len(offers)) + chain + ": %d stored, %d of a known product, %d cheaper than now" % cur.fetchone())

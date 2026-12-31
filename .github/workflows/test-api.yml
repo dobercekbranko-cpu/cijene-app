@@ -100,7 +100,18 @@ jobs:
               cur.execute("SELECT item_code, ean, name FROM chain_items WHERE chain_code = 'kaufland' ORDER BY id LIMIT 5")
               print(*cur.fetchall(), sep="\n")
               day = lambda n: today + dt.timedelta(days=n)
-              row = lambda code, name, a: (code, None, name, "1 kg", 0.5, day(a), day(a + 6))
+              row = lambda code, name, a: (code, None, name, "1 kg", float(price) / 2, day(a), day(a + 6))
+              # Sold by weight: the price list says 9.90 a kilogram, the offer 0.60 for 100 g.
+              cur.execute("""SELECT ci.item_code, g.price FROM chain_items ci JOIN products p ON p.id = ci.product_id AND p.sold_by_weight
+                             JOIN LATERAL (SELECT gp.price FROM group_prices gp JOIN price_groups pg ON pg.id = gp.group_id WHERE gp.item_id = ci.id
+                                           ORDER BY pg.store_count DESC NULLS LAST LIMIT 1) g ON g.price > 5
+                             WHERE ci.chain_code = 'kaufland' LIMIT 1""")
+              ham, kilo = cur.fetchone()
+              leaflets.write_coming(cur, {"kaufland": [(ham, None, "Šunka", "100 g", round(float(kilo) * 0.08, 2), day(2), day(5)),
+                                                       (ham, None, "Druga količina", None, round(float(kilo) * 0.08, 2), day(3), day(5))]}, today)
+              cur.execute("SELECT valid_from, now_price FROM coming_offers ORDER BY 1")
+              got = dict(cur.fetchall())
+              assert abs(float(got[day(2)]) - float(kilo) / 10) < 0.011 and got[day(3)] is None, (kilo, got)
               leaflets.write_coming(cur, {"kaufland": [row("00" + code.lstrip("0"), "Poznato", 2), row("x9", "Nepoznato", 3), row("x8", "Danas", 0)]}, today)
           PY
           python match_products.py stats
