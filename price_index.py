@@ -78,15 +78,35 @@ def rows(zf, member):
     return head, text, delim
 
 
-def read_chain(zf, parts, departments):
-    """({region: {product: regular price}}, {region: number of shops}, {product: department})"""
-    stores = {}
-    head, text, delim = rows(zf, parts["stores"])
+def shops_of(zf, member):
+    """(store id, town, region or None) of a stores.csv"""
+    head, text, delim = rows(zf, member)
     m, _ = ic.map_columns("stores", head)
     for r in csv.DictReader(text, fieldnames=head, delimiter=delim):
-        where = region(ic.get(r, m, "zipcode"))
+        yield ic.get(r, m, "store_code"), ic.fold(ic.get(r, m, "city")), region(ic.get(r, m, "zipcode"))
+
+
+def towns_of(zf):
+    """{town: region}, from the chains that write postcodes, for those that do not."""
+    votes = defaultdict(lambda: defaultdict(int))
+    for parts in ic.find_files(zf).values():
+        for _, town, where in shops_of(zf, parts["stores"]) if "stores" in parts else ():
+            if town and where:
+                votes[town][where] += 1
+    return {t: max(v, key=v.get) for t, v in votes.items()}
+
+
+def read_chain(zf, parts, departments, towns=None):
+    """({region: {product: regular price}}, {region: number of shops}, {product: department})"""
+    stores, unknown = {}, 0
+    for code, town, where in shops_of(zf, parts["stores"]):
+        where = where or (towns or {}).get(town)
         if where:
-            stores[ic.get(r, m, "store_code")] = where
+            stores[code] = where
+        else:
+            unknown += 1
+    if unknown > len(stores) / 4:
+        print(f"  {parts['stores']}: {unknown} shops of {unknown + len(stores)} without a known place")
     chosen = pick(stores)
     count = {"all": len(stores), "coast": sum(x == "coast" for x in stores.values()), "inland": sum(x == "inland" for x in stores.values())}
 
@@ -198,15 +218,19 @@ class Index:
         return out
 
     def read(self, day):
-        t0, chains = time.time(), {}
+        t0, chains, towns = time.time(), {}, {}
         for chain, (zf, parts) in open_archives(day).items():
             try:
-                prices, shops, deps = read_chain(zf, parts, self.departments)
+                if id(zf) not in towns:
+                    towns[id(zf)] = towns_of(zf)
+                prices, shops, deps = read_chain(zf, parts, self.departments, towns[id(zf)])
             except (OSError, ValueError, zipfile.BadZipFile, KeyError) as e:
                 print(f"  {chain}: {type(e).__name__} {e}")
                 continue
             if prices["all"]:
                 chains[chain] = (prices, shops, deps)
+            else:
+                print(f"  {chain}: no regular price of food found")
         result = self.add(day, chains)
         found = {(r, k, n): v for r, k, n, v in result}
         print(f"{day}: {len(chains)} chains, " + ", ".join(f"{c} {len(p[0]['all']):,}" for c, p in sorted(chains.items())) +
