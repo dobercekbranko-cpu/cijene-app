@@ -317,6 +317,10 @@ CREATE TABLE IF NOT EXISTS price_index (
   day date NOT NULL, region text NOT NULL, kind text NOT NULL, name text NOT NULL, change float8 NOT NULL,
   PRIMARY KEY (region, kind, name, day)
 );
+-- What price_index.py read so far, packed by it (chain '' = the days and shops read): a few MB.
+CREATE TABLE IF NOT EXISTS price_index_memory (
+  chain text NOT NULL, region text NOT NULL, data bytea NOT NULL, PRIMARY KEY (chain, region)
+);
 -- How much one chain's regular prices differ between its shops (chain_spread.py), and where the most.
 CREATE TABLE IF NOT EXISTS chain_spread (
   chain_code text PRIMARY KEY REFERENCES chains(code), shops int NOT NULL, products int NOT NULL, differ int NOT NULL, day date
